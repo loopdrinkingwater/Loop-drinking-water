@@ -224,7 +224,22 @@ async function fileToSafeDataUrl(file: File): Promise<string> {
 
 export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isDemoMode = !isSupabaseConfigured;
-  const [store, setStore] = useState<DemoStore>(() => loadDemoStore());
+  const [store, setStore] = useState<DemoStore>(() => {
+  const defaults = getDefaultDemoStore();
+
+  if (isSupabaseConfigured) {
+    return {
+      ...defaults,
+      products: [],
+      news: [],
+      faqs: [],
+      gallery: [],
+      certificates: [],
+    };
+  }
+
+  return loadDemoStore();
+});
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
@@ -243,7 +258,47 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
-  const fetchPublicSupabaseData = useCallback(async () => {
+  
+const fetchPublicSupabaseData = useCallback(async () => {
+  if (!supabase) return;
+
+  setIsLoading(true);
+
+  try {
+    const [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
+      await Promise.all([
+        supabase.from('products').select('*').order('sort_order', { ascending: true }),
+        supabase.from('news').select('*').order('published_at', { ascending: false }),
+        supabase.from('faqs').select('*').order('sort_order', { ascending: true }),
+        supabase.from('gallery').select('*').order('sort_order', { ascending: true }),
+        supabase.from('certificates').select('*').order('updated_at', { ascending: false }),
+        supabase.from('site_settings').select('*').eq('key', 'default').maybeSingle(),
+      ]);
+
+    if (prodRes.error) console.error('Products loading error:', prodRes.error);
+    if (newsRes.error) console.error('News loading error:', newsRes.error);
+    if (faqRes.error) console.error('FAQs loading error:', faqRes.error);
+    if (galRes.error) console.error('Gallery loading error:', galRes.error);
+    if (certRes.error) console.error('Certificates loading error:', certRes.error);
+    if (setRes.error) console.error('Settings loading error:', setRes.error);
+
+    setStore((prev) => ({
+      ...prev,
+      products: (prodRes.data as Product[] | null) ?? [],
+      news: (newsRes.data as NewsArticle[] | null) ?? [],
+      faqs: (faqRes.data as FaqItem[] | null) ?? [],
+      gallery: (galRes.data as GalleryItem[] | null) ?? [],
+      certificates: (certRes.data as CertificateItem[] | null) ?? [],
+      siteSettings: setRes.data?.data
+        ? { ...prev.siteSettings, ...(setRes.data.data as Partial<SiteSettings>) }
+        : prev.siteSettings,
+    }));
+  } catch (error) {
+    console.error('Supabase public data loading failed:', error);
+  } finally {
+    setIsLoading(false);
+  }
+}, []);
     if (!supabase) return;
     setIsLoading(true);
     try {
