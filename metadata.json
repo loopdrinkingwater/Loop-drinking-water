@@ -1,0 +1,6 @@
+{
+  "name": "LOOP Drinking Water",
+  "description": "LOOP Drinking Water — Pure Refreshment. Endless Possibilities. Branded bottled drinking water, bulk supply, and custom-labeled bottles in Bangladesh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
