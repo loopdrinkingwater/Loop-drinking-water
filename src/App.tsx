@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { LoopProvider } from './context/LoopContext';
@@ -14,6 +15,7 @@ import { NewsPage } from './pages/NewsPage';
 import { NewsDetailPage } from './pages/NewsDetailPage';
 import { ContactPage } from './pages/ContactPage';
 import { FaqPage } from './pages/FaqPage';
+import { CertificatesPage } from './pages/CertificatesPage';
 import { LegalPage } from './pages/LegalPage';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 
@@ -23,6 +25,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/admin" element={<AdminDashboardPage />} />
+
           <Route element={<Layout />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/about" element={<AboutPage />} />
@@ -36,6 +39,7 @@ export default function App() {
             <Route path="/news/:slug" element={<NewsDetailPage />} />
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/faq" element={<FaqPage />} />
+            <Route path="/certificates" element={<CertificatesPage />} />
             <Route path="/privacy" element={<LegalPage mode="privacy" />} />
             <Route path="/terms" element={<LegalPage mode="terms" />} />
             <Route path="*" element={<Navigate to="/" replace />} />
