@@ -386,12 +386,22 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .maybeSingle();
 
       if (profileErr || !profile) {
-        await supabase.auth.signOut();
-        return {
-          ok: false,
-          error: 'This account is not listed in admin_profiles. Contact your system administrator.',
-        };
-      }
+  console.error('Admin profile lookup failed:', {
+    userId: data.user.id,
+    profile,
+    profileError: profileErr?.message,
+    profileErrorCode: profileErr?.code,
+  });
+
+  await supabase.auth.signOut();
+
+  return {
+    ok: false,
+    error: profileErr
+      ? `Admin profile error: ${profileErr.message}`
+      : 'Admin profile not found for this authenticated user.',
+  };
+}
 
       setIsAdminAuthenticated(true);
       setAdminEmail(profile.email);
