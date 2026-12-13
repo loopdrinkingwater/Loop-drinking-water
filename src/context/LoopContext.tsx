@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
+
 import {
   SEED_BULK_INQUIRIES,
   SEED_CERTIFICATES,
@@ -12,7 +20,9 @@ import {
   SEED_PRODUCTS,
   SEED_SETTINGS,
 } from '../data/seedData';
+
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+
 import type {
   BulkInquiry,
   CertificateItem,
@@ -65,9 +75,12 @@ function getDefaultDemoStore(): DemoStore {
 function loadDemoStore(): DemoStore {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
+
     if (!raw) return getDefaultDemoStore();
+
     const parsed = JSON.parse(raw) as Partial<DemoStore>;
     const defaults = getDefaultDemoStore();
+
     return {
       products: parsed.products ?? defaults.products,
       orders: parsed.orders ?? defaults.orders,
@@ -216,32 +229,36 @@ const LoopContext = createContext<LoopContextValue | null>(null);
 async function fileToSafeDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
+
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('Failed to read file'));
+
     reader.readAsDataURL(file);
   });
 }
 
 export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isDemoMode = !isSupabaseConfigured;
+
   const [store, setStore] = useState<DemoStore>(() => {
-  const defaults = getDefaultDemoStore();
+    const defaults = getDefaultDemoStore();
 
-  if (isSupabaseConfigured) {
-    return {
-      ...defaults,
-      products: [],
-      news: [],
-      faqs: [],
-      gallery: [],
-      certificates: [],
-    };
-  }
+    if (isSupabaseConfigured) {
+      return {
+        ...defaults,
+        products: [],
+        news: [],
+        faqs: [],
+        gallery: [],
+        certificates: [],
+      };
+    }
 
-  return loadDemoStore();
-});
+    return loadDemoStore();
+  });
+
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(false);
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const [orderDrawerOpen, setOrderDrawerOpen] = useState(false);
   const [preselectedProductId, setPreselectedProductId] = useState<string | null>(null);
@@ -249,86 +266,64 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const persistDemoStore = useCallback((updater: (prev: DemoStore) => DemoStore) => {
     setStore((prev) => {
       const next = updater(prev);
+
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {
-        // Ignore storage quota errors in demo mode
+        // Ignore storage quota errors in demo mode.
       }
+
       return next;
     });
   }, []);
 
-  
-const fetchPublicSupabaseData = useCallback(async () => {
-  if (!supabase) return;
-
-  setIsLoading(true);
-
-  try {
-    const [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
-      await Promise.all([
-        supabase.from('products').select('*').order('sort_order', { ascending: true }),
-        supabase.from('news').select('*').order('published_at', { ascending: false }),
-        supabase.from('faqs').select('*').order('sort_order', { ascending: true }),
-        supabase.from('gallery').select('*').order('sort_order', { ascending: true }),
-        supabase.from('certificates').select('*').order('updated_at', { ascending: false }),
-        supabase.from('site_settings').select('*').eq('key', 'default').maybeSingle(),
-      ]);
-
-    if (prodRes.error) console.error('Products loading error:', prodRes.error);
-    if (newsRes.error) console.error('News loading error:', newsRes.error);
-    if (faqRes.error) console.error('FAQs loading error:', faqRes.error);
-    if (galRes.error) console.error('Gallery loading error:', galRes.error);
-    if (certRes.error) console.error('Certificates loading error:', certRes.error);
-    if (setRes.error) console.error('Settings loading error:', setRes.error);
-
-    setStore((prev) => ({
-      ...prev,
-      products: (prodRes.data as Product[] | null) ?? [],
-      news: (newsRes.data as NewsArticle[] | null) ?? [],
-      faqs: (faqRes.data as FaqItem[] | null) ?? [],
-      gallery: (galRes.data as GalleryItem[] | null) ?? [],
-      certificates: (certRes.data as CertificateItem[] | null) ?? [],
-      siteSettings: setRes.data?.data
-        ? { ...prev.siteSettings, ...(setRes.data.data as Partial<SiteSettings>) }
-        : prev.siteSettings,
-    }));
-  } catch (error) {
-    console.error('Supabase public data loading failed:', error);
-  } finally {
-    setIsLoading(false);
-  }
-}, []);
+  // PUBLIC DATA: Always use Supabase data when Supabase is configured.
+  // Do not fall back to seed/demo products if the database returns empty data.
+  const fetchPublicSupabaseData = useCallback(async () => {
     if (!supabase) return;
+
     setIsLoading(true);
+
     try {
-      const [prodRes, newsRes, faqRes, galRes, certRes, setRes] = await Promise.all([
-        supabase.from('products').select('*').order('sort_order', { ascending: true }),
-        supabase.from('news').select('*').order('published_at', { ascending: false }),
-        supabase.from('faqs').select('*').order('sort_order', { ascending: true }),
-        supabase.from('gallery').select('*').order('sort_order', { ascending: true }),
-        supabase.from('certificates').select('*').order('updated_at', { ascending: false }),
-        supabase.from('site_settings').select('*').eq('key', 'default').maybeSingle(),
-      ]);
+      const [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
+        await Promise.all([
+          supabase.from('products').select('*').order('sort_order', { ascending: true }),
+          supabase.from('news').select('*').order('published_at', { ascending: false }),
+          supabase.from('faqs').select('*').order('sort_order', { ascending: true }),
+          supabase.from('gallery').select('*').order('sort_order', { ascending: true }),
+          supabase.from('certificates').select('*').order('updated_at', { ascending: false }),
+          supabase.from('site_settings').select('*').eq('key', 'default').maybeSingle(),
+        ]);
+
+      if (prodRes.error) console.error('Products loading error:', prodRes.error);
+      if (newsRes.error) console.error('News loading error:', newsRes.error);
+      if (faqRes.error) console.error('FAQs loading error:', faqRes.error);
+      if (galRes.error) console.error('Gallery loading error:', galRes.error);
+      if (certRes.error) console.error('Certificates loading error:', certRes.error);
+      if (setRes.error) console.error('Settings loading error:', setRes.error);
 
       setStore((prev) => ({
         ...prev,
-        products: prodRes.data && prodRes.data.length > 0 ? (prodRes.data as Product[]) : prev.products,
-        news: newsRes.data ? (newsRes.data as NewsArticle[]) : prev.news,
-        faqs: faqRes.data ? (faqRes.data as FaqItem[]) : prev.faqs,
-        gallery: galRes.data ? (galRes.data as GalleryItem[]) : prev.gallery,
-        certificates: certRes.data ? (certRes.data as CertificateItem[]) : prev.certificates,
+        products: prodRes.error ? [] : (prodRes.data as Product[] | null) ?? [],
+        news: newsRes.error ? [] : (newsRes.data as NewsArticle[] | null) ?? [],
+        faqs: faqRes.error ? [] : (faqRes.data as FaqItem[] | null) ?? [],
+        gallery: galRes.error ? [] : (galRes.data as GalleryItem[] | null) ?? [],
+        certificates: certRes.error ? [] : (certRes.data as CertificateItem[] | null) ?? [],
         siteSettings: setRes.data?.data
           ? { ...prev.siteSettings, ...(setRes.data.data as Partial<SiteSettings>) }
           : prev.siteSettings,
       }));
+    } catch (error) {
+      console.error('Supabase public data loading failed:', error);
     } finally {
       setIsLoading(false);
     }
   }, []);
 
+  // ADMIN DATA
   const fetchAdminSupabaseData = useCallback(async () => {
     if (!supabase) return;
+
     const [ordRes, lblRes, blkRes, msgRes, custRes, subRes] = await Promise.all([
       supabase.from('orders').select('*').order('created_at', { ascending: false }),
       supabase.from('custom_label_requests').select('*').order('created_at', { ascending: false }),
@@ -338,6 +333,13 @@ const fetchPublicSupabaseData = useCallback(async () => {
       supabase.from('newsletter_subscribers').select('email'),
     ]);
 
+    if (ordRes.error) console.error('Orders loading error:', ordRes.error);
+    if (lblRes.error) console.error('Custom label requests loading error:', lblRes.error);
+    if (blkRes.error) console.error('Bulk inquiries loading error:', blkRes.error);
+    if (msgRes.error) console.error('Contact messages loading error:', msgRes.error);
+    if (custRes.error) console.error('Customers loading error:', custRes.error);
+    if (subRes.error) console.error('Newsletter subscribers loading error:', subRes.error);
+
     setStore((prev) => ({
       ...prev,
       orders: (ordRes.data as OrderRecord[]) || [],
@@ -345,12 +347,16 @@ const fetchPublicSupabaseData = useCallback(async () => {
       bulkInquiries: (blkRes.data as BulkInquiry[]) || [],
       contactMessages: (msgRes.data as ContactMessage[]) || [],
       customers: (custRes.data as CustomerRecord[]) || [],
-      newsletterSubscribers: subRes.data ? subRes.data.map((r: { email: string }) => r.email) : [],
+      newsletterSubscribers: subRes.data
+        ? subRes.data.map((r: { email: string }) => r.email)
+        : [],
     }));
   }, []);
 
+  // INITIAL LOAD AND AUTH SESSION CHECK
   useEffect(() => {
     const client = supabase;
+
     if (!client) {
       setIsLoading(false);
       return;
@@ -358,51 +364,77 @@ const fetchPublicSupabaseData = useCallback(async () => {
 
     fetchPublicSupabaseData();
 
-    client.auth.getSession().then(async ({ data }) => {
+    let mounted = true;
+
+    client.auth.getSession().then(async ({ data, error }) => {
+      if (error) {
+        console.error('Session loading error:', error);
+        return;
+      }
+
       const user = data.session?.user;
-      if (user) {
-        const { data: profile } = await client
+
+      if (!user || !mounted) return;
+
+      const { data: profile, error: profileError } = await client
+        .from('admin_profiles')
+        .select('email')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (profileError) {
+        console.error('Admin profile loading error:', profileError);
+        return;
+      }
+
+      if (profile && mounted) {
+        setIsAdminAuthenticated(true);
+        setAdminEmail(profile.email);
+        await fetchAdminSupabaseData();
+      }
+    });
+
+    const { data: authListener } = client.auth.onAuthStateChange(
+      async (_event, session) => {
+        if (!session?.user) {
+          setIsAdminAuthenticated(false);
+          setAdminEmail(null);
+          return;
+        }
+
+        const { data: profile, error } = await client
           .from('admin_profiles')
           .select('email')
-          .eq('id', user.id)
+          .eq('id', session.user.id)
           .maybeSingle();
+
+        if (error) {
+          console.error('Admin profile authentication error:', error);
+          return;
+        }
+
         if (profile) {
           setIsAdminAuthenticated(true);
           setAdminEmail(profile.email);
-          fetchAdminSupabaseData();
+          await fetchAdminSupabaseData();
+        } else {
+          setIsAdminAuthenticated(false);
+          setAdminEmail(null);
         }
       }
-    });
-
-    const { data: authListener } = client.auth.onAuthStateChange(async (_event, session) => {
-      if (!session?.user) {
-        setIsAdminAuthenticated(false);
-        setAdminEmail(null);
-        return;
-      }
-      const { data: profile } = await client
-        .from('admin_profiles')
-        .select('email')
-        .eq('id', session.user.id)
-        .maybeSingle();
-      if (profile) {
-        setIsAdminAuthenticated(true);
-        setAdminEmail(profile.email);
-        fetchAdminSupabaseData();
-      } else {
-        setIsAdminAuthenticated(false);
-        setAdminEmail(null);
-      }
-    });
+    );
 
     return () => {
+      mounted = false;
       authListener.subscription.unsubscribe();
     };
   }, [fetchAdminSupabaseData, fetchPublicSupabaseData]);
 
   const refreshData = useCallback(async () => {
     if (!supabase) return;
+
     await fetchPublicSupabaseData();
+
     if (isAdminAuthenticated) {
       await fetchAdminSupabaseData();
     }
@@ -417,6 +449,7 @@ const fetchPublicSupabaseData = useCallback(async () => {
     setOrderDrawerOpen(false);
   }, []);
 
+  // ADMIN LOGIN
   const loginAdmin = useCallback(
     async (email?: string, password?: string) => {
       if (isDemoMode || !supabase) {
@@ -429,7 +462,11 @@ const fetchPublicSupabaseData = useCallback(async () => {
         return { ok: false, error: 'Email and password are required.' };
       }
 
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
       if (error || !data.user) {
         return { ok: false, error: error?.message || 'Sign-in failed.' };
       }
@@ -441,26 +478,27 @@ const fetchPublicSupabaseData = useCallback(async () => {
         .maybeSingle();
 
       if (profileErr || !profile) {
-  console.error('Admin profile lookup failed:', {
-    userId: data.user.id,
-    profile,
-    profileError: profileErr?.message,
-    profileErrorCode: profileErr?.code,
-  });
+        console.error('Admin profile lookup failed:', {
+          userId: data.user.id,
+          profileError: profileErr?.message,
+          profileErrorCode: profileErr?.code,
+        });
 
-  await supabase.auth.signOut();
+        await supabase.auth.signOut();
 
-  return {
-    ok: false,
-    error: profileErr
-      ? `Admin profile error: ${profileErr.message}`
-      : 'Admin profile not found for this authenticated user.',
-  };
-}
+        return {
+          ok: false,
+          error: profileErr
+            ? `Admin profile error: ${profileErr.message}`
+            : 'Admin profile not found for this authenticated user.',
+        };
+      }
 
       setIsAdminAuthenticated(true);
       setAdminEmail(profile.email);
+
       await fetchAdminSupabaseData();
+
       return { ok: true };
     },
     [fetchAdminSupabaseData, isDemoMode]
@@ -470,25 +508,37 @@ const fetchPublicSupabaseData = useCallback(async () => {
     if (supabase) {
       await supabase.auth.signOut();
     }
+
     setIsAdminAuthenticated(false);
     setAdminEmail(null);
   }, []);
 
   const resetDemoData = useCallback(() => {
     if (!isDemoMode) return;
+
     const defaults = getDefaultDemoStore();
+
     setStore(defaults);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults));
   }, [isDemoMode]);
 
+  // ORDER SUBMISSION
   const submitOrder = useCallback(
     async (input: OrderFormInput): Promise<SubmissionResult> => {
       const refCode = createRefCode('ORD');
       const totalCases = input.items.reduce((acc, item) => acc + item.quantity, 0);
-      const hasAllPrices = input.items.every((item) => typeof item.unit_price_bdt === 'number');
+
+      const hasAllPrices = input.items.every(
+        (item) => typeof item.unit_price_bdt === 'number'
+      );
+
       const estimatedTotal = hasAllPrices
-        ? input.items.reduce((acc, item) => acc + (item.unit_price_bdt || 0) * item.quantity, 0)
+        ? input.items.reduce(
+            (acc, item) => acc + (item.unit_price_bdt || 0) * item.quantity,
+            0
+          )
         : null;
+
       const now = new Date().toISOString();
 
       if (supabase) {
@@ -507,12 +557,15 @@ const fetchPublicSupabaseData = useCallback(async () => {
           status: 'new',
           delivery_status: 'pending',
         });
+
         if (error) {
           return { ok: false, isDemo: false, error: error.message };
         }
+
         if (isAdminAuthenticated) {
           await fetchAdminSupabaseData();
         }
+
         return { ok: true, referenceCode: refCode, isDemo: false };
       }
 
@@ -540,6 +593,7 @@ const fetchPublicSupabaseData = useCallback(async () => {
         const existingCustomer = prev.customers.find(
           (c) => c.phone === input.phone || (c.email && c.email === input.email)
         );
+
         const nextCustomers = existingCustomer
           ? prev.customers
           : [
@@ -555,6 +609,7 @@ const fetchPublicSupabaseData = useCallback(async () => {
               },
               ...prev.customers,
             ];
+
         return {
           ...prev,
           orders: [newOrder, ...prev.orders],
@@ -567,6 +622,7 @@ const fetchPublicSupabaseData = useCallback(async () => {
     [fetchAdminSupabaseData, isAdminAuthenticated, persistDemoStore]
   );
 
+  // CUSTOM LABEL REQUEST
   const submitCustomLabelRequest = useCallback(
     async (input: CustomLabelFormInput): Promise<SubmissionResult> => {
       const refCode = createRefCode('LBL');
@@ -580,23 +636,38 @@ const fetchPublicSupabaseData = useCallback(async () => {
       if (supabase) {
         if (input.logoFile) {
           const safeName = `${refCode}-logo-${Date.now()}-${input.logoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+
           const { data: upData, error: upErr } = await supabase.storage
             .from('custom-labels')
             .upload(safeName, input.logoFile, { upsert: false });
+
           if (upErr) {
-            return { ok: false, isDemo: false, error: `Logo upload failed: ${upErr.message}` };
+            return {
+              ok: false,
+              isDemo: false,
+              error: `Logo upload failed: ${upErr.message}`,
+            };
           }
+
           logoUrl = upData.path;
           logoName = input.logoFile.name;
         }
+
         if (input.designFile) {
           const safeName = `${refCode}-design-${Date.now()}-${input.designFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+
           const { data: upData, error: upErr } = await supabase.storage
             .from('custom-labels')
             .upload(safeName, input.designFile, { upsert: false });
+
           if (upErr) {
-            return { ok: false, isDemo: false, error: `Label file upload failed: ${upErr.message}` };
+            return {
+              ok: false,
+              isDemo: false,
+              error: `Label file upload failed: ${upErr.message}`,
+            };
           }
+
           designUrl = upData.path;
           designName = input.designFile.name;
         }
@@ -623,20 +694,25 @@ const fetchPublicSupabaseData = useCallback(async () => {
         if (error) {
           return { ok: false, isDemo: false, error: error.message };
         }
+
         if (isAdminAuthenticated) {
           await fetchAdminSupabaseData();
         }
+
         return { ok: true, referenceCode: refCode, isDemo: false };
       }
 
       if (input.logoFile) {
         logoName = input.logoFile.name;
+
         if (input.logoFile.size <= 1_200_000) {
           logoUrl = await fileToSafeDataUrl(input.logoFile);
         }
       }
+
       if (input.designFile) {
         designName = input.designFile.name;
+
         if (input.designFile.size <= 1_200_000) {
           designUrl = await fileToSafeDataUrl(input.designFile);
         }
@@ -675,6 +751,7 @@ const fetchPublicSupabaseData = useCallback(async () => {
     [fetchAdminSupabaseData, isAdminAuthenticated, persistDemoStore]
   );
 
+  // BULK INQUIRY
   const submitBulkInquiry = useCallback(
     async (input: BulkInquiryFormInput): Promise<SubmissionResult> => {
       const refCode = createRefCode('BLK');
@@ -694,12 +771,15 @@ const fetchPublicSupabaseData = useCallback(async () => {
           special_instructions: input.special_instructions || '',
           status: 'new',
         });
+
         if (error) {
           return { ok: false, isDemo: false, error: error.message };
         }
+
         if (isAdminAuthenticated) {
           await fetchAdminSupabaseData();
         }
+
         return { ok: true, referenceCode: refCode, isDemo: false };
       }
 
@@ -731,9 +811,11 @@ const fetchPublicSupabaseData = useCallback(async () => {
     [fetchAdminSupabaseData, isAdminAuthenticated, persistDemoStore]
   );
 
+  // CONTACT MESSAGE
   const submitContactMessage = useCallback(
     async (input: ContactFormInput): Promise<SubmissionResult> => {
       const now = new Date().toISOString();
+
       if (supabase) {
         const { error } = await supabase.from('contact_messages').insert({
           name: input.name,
@@ -744,12 +826,15 @@ const fetchPublicSupabaseData = useCallback(async () => {
           message: input.message,
           status: 'unread',
         });
+
         if (error) {
           return { ok: false, isDemo: false, error: error.message };
         }
+
         if (isAdminAuthenticated) {
           await fetchAdminSupabaseData();
         }
+
         return { ok: true, isDemo: false };
       }
 
@@ -775,35 +860,50 @@ const fetchPublicSupabaseData = useCallback(async () => {
     [fetchAdminSupabaseData, isAdminAuthenticated, persistDemoStore]
   );
 
+  // NEWSLETTER
   const subscribeNewsletter = useCallback(
     async (email: string) => {
       if (supabase) {
-        const { error } = await supabase.from('newsletter_subscribers').insert({ email });
+        const { error } = await supabase
+          .from('newsletter_subscribers')
+          .insert({ email });
+
         if (error) {
           return { ok: false, isDemo: false, error: error.message };
         }
+
         return { ok: true, isDemo: false };
       }
+
       persistDemoStore((prev) => ({
         ...prev,
         newsletterSubscribers: prev.newsletterSubscribers.includes(email)
           ? prev.newsletterSubscribers
           : [email, ...prev.newsletterSubscribers],
       }));
+
       return { ok: true, isDemo: true };
     },
     [persistDemoStore]
   );
 
+  // PRODUCTS
   const upsertProduct = useCallback(
     async (product: Omit<Product, 'id'> & { id?: string }) => {
       if (supabase) {
-        const payload = { ...product, updated_at: new Date().toISOString() };
+        const payload = {
+          ...product,
+          updated_at: new Date().toISOString(),
+        };
+
         const { error } = product.id
           ? await supabase.from('products').update(payload).eq('id', product.id)
           : await supabase.from('products').insert(payload);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
 
@@ -811,12 +911,23 @@ const fetchPublicSupabaseData = useCallback(async () => {
         if (product.id) {
           return {
             ...prev,
-            products: prev.products.map((p) => (p.id === product.id ? { ...p, ...product } as Product : p)),
+            products: prev.products.map((p) =>
+              p.id === product.id ? ({ ...p, ...product } as Product) : p
+            ),
           };
         }
-        const created: Product = { ...product, id: `prod-${Date.now()}` };
-        return { ...prev, products: [...prev.products, created] };
+
+        const created: Product = {
+          ...product,
+          id: `prod-${Date.now()}`,
+        };
+
+        return {
+          ...prev,
+          products: [...prev.products, created],
+        };
       });
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
@@ -826,19 +937,25 @@ const fetchPublicSupabaseData = useCallback(async () => {
     async (id: string) => {
       if (supabase) {
         const { error } = await supabase.from('products').delete().eq('id', id);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => ({
         ...prev,
         products: prev.products.filter((p) => p.id !== id),
       }));
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
   );
 
+  // ORDER UPDATE
   const updateOrder = useCallback(
     async (
       id: string,
@@ -849,21 +966,29 @@ const fetchPublicSupabaseData = useCallback(async () => {
           .from('orders')
           .update({ ...patch, updated_at: new Date().toISOString() })
           .eq('id', id);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchAdminSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => ({
         ...prev,
         orders: prev.orders.map((o) =>
-          o.id === id ? { ...o, ...patch, updated_at: new Date().toISOString() } : o
+          o.id === id
+            ? { ...o, ...patch, updated_at: new Date().toISOString() }
+            : o
         ),
       }));
+
       return { ok: true };
     },
     [fetchAdminSupabaseData, persistDemoStore]
   );
 
+  // CUSTOM LABEL UPDATE
   const updateCustomLabelRequest = useCallback(
     async (
       id: string,
@@ -874,79 +999,122 @@ const fetchPublicSupabaseData = useCallback(async () => {
           .from('custom_label_requests')
           .update({ ...patch, updated_at: new Date().toISOString() })
           .eq('id', id);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchAdminSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => ({
         ...prev,
         customLabelRequests: prev.customLabelRequests.map((r) =>
-          r.id === id ? { ...r, ...patch, updated_at: new Date().toISOString() } : r
+          r.id === id
+            ? { ...r, ...patch, updated_at: new Date().toISOString() }
+            : r
         ),
       }));
+
       return { ok: true };
     },
     [fetchAdminSupabaseData, persistDemoStore]
   );
 
+  // BULK INQUIRY UPDATE
   const updateBulkInquiry = useCallback(
-    async (id: string, patch: Partial<Pick<BulkInquiry, 'status' | 'internal_notes'>>) => {
+    async (
+      id: string,
+      patch: Partial<Pick<BulkInquiry, 'status' | 'internal_notes'>>
+    ) => {
       if (supabase) {
         const { error } = await supabase
           .from('bulk_inquiries')
           .update({ ...patch, updated_at: new Date().toISOString() })
           .eq('id', id);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchAdminSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => ({
         ...prev,
         bulkInquiries: prev.bulkInquiries.map((b) =>
-          b.id === id ? { ...b, ...patch, updated_at: new Date().toISOString() } : b
+          b.id === id
+            ? { ...b, ...patch, updated_at: new Date().toISOString() }
+            : b
         ),
       }));
+
       return { ok: true };
     },
     [fetchAdminSupabaseData, persistDemoStore]
   );
 
+  // CONTACT MESSAGE UPDATE
   const updateContactMessage = useCallback(
     async (id: string, status: ContactMessage['status']) => {
       if (supabase) {
-        const { error } = await supabase.from('contact_messages').update({ status }).eq('id', id);
+        const { error } = await supabase
+          .from('contact_messages')
+          .update({ status })
+          .eq('id', id);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchAdminSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => ({
         ...prev,
-        contactMessages: prev.contactMessages.map((m) => (m.id === id ? { ...m, status } : m)),
+        contactMessages: prev.contactMessages.map((m) =>
+          m.id === id ? { ...m, status } : m
+        ),
       }));
+
       return { ok: true };
     },
     [fetchAdminSupabaseData, persistDemoStore]
   );
 
+  // NEWS
   const upsertNews = useCallback(
     async (article: Omit<NewsArticle, 'id'> & { id?: string }) => {
       if (supabase) {
         const { error } = article.id
           ? await supabase.from('news').update(article).eq('id', article.id)
           : await supabase.from('news').insert(article);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => {
         if (article.id) {
           return {
             ...prev,
-            news: prev.news.map((n) => (n.id === article.id ? ({ ...n, ...article } as NewsArticle) : n)),
+            news: prev.news.map((n) =>
+              n.id === article.id
+                ? ({ ...n, ...article } as NewsArticle)
+                : n
+            ),
           };
         }
-        return { ...prev, news: [{ ...article, id: `news-${Date.now()}` }, ...prev.news] };
+
+        return {
+          ...prev,
+          news: [{ ...article, id: `news-${Date.now()}` }, ...prev.news],
+        };
       });
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
@@ -956,35 +1124,55 @@ const fetchPublicSupabaseData = useCallback(async () => {
     async (id: string) => {
       if (supabase) {
         const { error } = await supabase.from('news').delete().eq('id', id);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
-      persistDemoStore((prev) => ({ ...prev, news: prev.news.filter((n) => n.id !== id) }));
+
+      persistDemoStore((prev) => ({
+        ...prev,
+        news: prev.news.filter((n) => n.id !== id),
+      }));
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
   );
 
+  // FAQ
   const upsertFaq = useCallback(
     async (faq: Omit<FaqItem, 'id'> & { id?: string }) => {
       if (supabase) {
         const { error } = faq.id
           ? await supabase.from('faqs').update(faq).eq('id', faq.id)
           : await supabase.from('faqs').insert(faq);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => {
         if (faq.id) {
           return {
             ...prev,
-            faqs: prev.faqs.map((f) => (f.id === faq.id ? ({ ...f, ...faq } as FaqItem) : f)),
+            faqs: prev.faqs.map((f) =>
+              f.id === faq.id ? ({ ...f, ...faq } as FaqItem) : f
+            ),
           };
         }
-        return { ...prev, faqs: [...prev.faqs, { ...faq, id: `faq-${Date.now()}` }] };
+
+        return {
+          ...prev,
+          faqs: [...prev.faqs, { ...faq, id: `faq-${Date.now()}` }],
+        };
       });
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
@@ -994,35 +1182,55 @@ const fetchPublicSupabaseData = useCallback(async () => {
     async (id: string) => {
       if (supabase) {
         const { error } = await supabase.from('faqs').delete().eq('id', id);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
-      persistDemoStore((prev) => ({ ...prev, faqs: prev.faqs.filter((f) => f.id !== id) }));
+
+      persistDemoStore((prev) => ({
+        ...prev,
+        faqs: prev.faqs.filter((f) => f.id !== id),
+      }));
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
   );
 
+  // GALLERY
   const upsertGalleryItem = useCallback(
     async (item: Omit<GalleryItem, 'id'> & { id?: string }) => {
       if (supabase) {
         const { error } = item.id
           ? await supabase.from('gallery').update(item).eq('id', item.id)
           : await supabase.from('gallery').insert(item);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => {
         if (item.id) {
           return {
             ...prev,
-            gallery: prev.gallery.map((g) => (g.id === item.id ? ({ ...g, ...item } as GalleryItem) : g)),
+            gallery: prev.gallery.map((g) =>
+              g.id === item.id ? ({ ...g, ...item } as GalleryItem) : g
+            ),
           };
         }
-        return { ...prev, gallery: [...prev.gallery, { ...item, id: `gal-${Date.now()}` }] };
+
+        return {
+          ...prev,
+          gallery: [...prev.gallery, { ...item, id: `gal-${Date.now()}` }],
+        };
       });
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
@@ -1032,42 +1240,67 @@ const fetchPublicSupabaseData = useCallback(async () => {
     async (id: string) => {
       if (supabase) {
         const { error } = await supabase.from('gallery').delete().eq('id', id);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
-      persistDemoStore((prev) => ({ ...prev, gallery: prev.gallery.filter((g) => g.id !== id) }));
+
+      persistDemoStore((prev) => ({
+        ...prev,
+        gallery: prev.gallery.filter((g) => g.id !== id),
+      }));
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
   );
 
+  // CERTIFICATES
   const upsertCertificate = useCallback(
     async (cert: Omit<CertificateItem, 'id' | 'updated_at'> & { id?: string }) => {
       const updated_at = new Date().toISOString().slice(0, 10);
+
       if (supabase) {
-        const payload = { ...cert, updated_at: new Date().toISOString() };
+        const payload = {
+          ...cert,
+          updated_at: new Date().toISOString(),
+        };
+
         const { error } = cert.id
           ? await supabase.from('certificates').update(payload).eq('id', cert.id)
           : await supabase.from('certificates').insert(payload);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => {
         if (cert.id) {
           return {
             ...prev,
             certificates: prev.certificates.map((c) =>
-              c.id === cert.id ? ({ ...c, ...cert, updated_at } as CertificateItem) : c
+              c.id === cert.id
+                ? ({ ...c, ...cert, updated_at } as CertificateItem)
+                : c
             ),
           };
         }
+
         return {
           ...prev,
-          certificates: [{ ...cert, id: `cert-${Date.now()}`, updated_at }, ...prev.certificates],
+          certificates: [
+            { ...cert, id: `cert-${Date.now()}`, updated_at },
+            ...prev.certificates,
+          ],
         };
       });
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
@@ -1076,20 +1309,29 @@ const fetchPublicSupabaseData = useCallback(async () => {
   const deleteCertificate = useCallback(
     async (id: string) => {
       if (supabase) {
-        const { error } = await supabase.from('certificates').delete().eq('id', id);
+        const { error } = await supabase
+          .from('certificates')
+          .delete()
+          .eq('id', id);
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
+
       persistDemoStore((prev) => ({
         ...prev,
         certificates: prev.certificates.filter((c) => c.id !== id),
       }));
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
   );
 
+  // SITE SETTINGS
   const updateSiteSettings = useCallback(
     async (next: SiteSettings) => {
       if (supabase) {
@@ -1098,41 +1340,74 @@ const fetchPublicSupabaseData = useCallback(async () => {
           data: next,
           updated_at: new Date().toISOString(),
         });
+
         if (error) return { ok: false, error: error.message };
+
         await fetchPublicSupabaseData();
+
         return { ok: true };
       }
-      persistDemoStore((prev) => ({ ...prev, siteSettings: next }));
+
+      persistDemoStore((prev) => ({
+        ...prev,
+        siteSettings: next,
+      }));
+
       return { ok: true };
     },
     [fetchPublicSupabaseData, persistDemoStore]
   );
 
+  // MEDIA UPLOAD
   const uploadAdminMedia = useCallback(async (file: File, folder: string) => {
     if (supabase) {
       const safeName = `${folder}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-      const { error } = await supabase.storage.from('loop-media').upload(safeName, file, { upsert: true });
-      if (error) return { ok: false, error: error.message };
-      const { data } = supabase.storage.from('loop-media').getPublicUrl(safeName);
+
+      const { error } = await supabase.storage
+        .from('loop-media')
+        .upload(safeName, file, { upsert: true });
+
+      if (error) {
+        return { ok: false, error: error.message };
+      }
+
+      const { data } = supabase.storage
+        .from('loop-media')
+        .getPublicUrl(safeName);
+
       return { ok: true, url: data.publicUrl };
     }
+
     if (file.size > 1_500_000) {
-      return { ok: false, error: 'In Demo Mode, uploaded preview files must be under 1.5 MB.' };
+      return {
+        ok: false,
+        error: 'In Demo Mode, uploaded preview files must be under 1.5 MB.',
+      };
     }
+
     const dataUrl = await fileToSafeDataUrl(file);
+
     return { ok: true, url: dataUrl };
   }, []);
 
+  // PRIVATE CUSTOM LABEL FILE URL
   const getSignedCustomLabelUrl = useCallback(async (pathOrUrl: string) => {
     if (!pathOrUrl) return null;
+
     if (pathOrUrl.startsWith('data:') || pathOrUrl.startsWith('http')) {
       return pathOrUrl;
     }
+
     if (supabase) {
-      const { data, error } = await supabase.storage.from('custom-labels').createSignedUrl(pathOrUrl, 300);
+      const { data, error } = await supabase.storage
+        .from('custom-labels')
+        .createSignedUrl(pathOrUrl, 300);
+
       if (error) return null;
+
       return data.signedUrl;
     }
+
     return null;
   }, []);
 
@@ -1194,6 +1469,10 @@ const fetchPublicSupabaseData = useCallback(async () => {
 
 export function useLoop() {
   const ctx = useContext(LoopContext);
-  if (!ctx) throw new Error('useLoop must be used inside LoopProvider');
+
+  if (!ctx) {
+    throw new Error('useLoop must be used inside LoopProvider');
+  }
+
   return ctx;
 }
