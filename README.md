@@ -49,3 +49,4 @@ Corporate website, product catalog, custom bottle labeling request portal, bulk 
 3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under Project Environment Variables.
 4. Ensure SPA fallback routing is handled via `vercel.json`.
 5. Deploy (`npm run build` outputs to `dist`).
+Website deployment update.
