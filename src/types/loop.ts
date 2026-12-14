@@ -220,10 +220,59 @@ export interface CustomLabelStepItem {
   description: string;
 }
 
+export interface NavLinkItem {
+  id: string;
+  label: string;
+  to: string;
+  is_visible: boolean;
+  children?: NavLinkItem[];
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: string;
+  bio?: string;
+  photo_url?: string;
+  is_active: boolean;
+  facebook_url?: string;
+  facebook_active?: boolean;
+  whatsapp_number?: string;
+  whatsapp_active?: boolean;
+  instagram_url?: string;
+  instagram_active?: boolean;
+  linkedin_url?: string;
+  linkedin_active?: boolean;
+}
+
+export type SocialPlatform =
+  | 'facebook'
+  | 'whatsapp'
+  | 'instagram'
+  | 'linkedin'
+  | 'youtube';
+
+export interface NavbarSocialItem {
+  id: string;
+  platform: SocialPlatform;
+  url: string;
+  is_active: boolean;
+}
+
 export interface SiteSettings {
   brand_name: string;
   tagline: string;
   logo_url: string;
+  footer_logo_url?: string;
+  nav_items?: NavLinkItem[];
+  more_nav_items?: NavLinkItem[];
+  navbar_more_label?: string;
+  navbar_cta_label?: string;
+  navbar_cta_visible?: boolean;
+  navbar_socials?: NavbarSocialItem[];
+  team_hero_title?: string;
+  team_hero_subtitle?: string;
+  team_members?: TeamMember[];
   hero_headline: string;
   hero_subheadline: string;
   hero_image_url: string;
@@ -253,6 +302,7 @@ export interface SiteSettings {
   quality_process_title: string;
   quality_process_desc: string;
   quality_steps: QualityStepItem[];
+  quality_certificate_ids?: string[];
   solutions_hero_title: string;
   solutions_hero_subtitle: string;
   business_solutions: BusinessSolutionItem[];
@@ -285,10 +335,17 @@ export interface SiteSettings {
   terms_text: string;
 }
 
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  created_at: string;
+}
+
 export interface ActivityItem {
   id: string;
-  type: 'order' | 'custom_label' | 'bulk' | 'contact';
+  type: 'order' | 'custom_label' | 'bulk' | 'contact' | 'subscriber';
   title: string;
+  preview?: string;
   reference: string;
   timestamp: string;
   status: string;

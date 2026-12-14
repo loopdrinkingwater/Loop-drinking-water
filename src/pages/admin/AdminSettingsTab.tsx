@@ -1,9 +1,34 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, UploadCloud } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2, UploadCloud } from 'lucide-react';
 import { useLoop } from '../../context/LoopContext';
-import type { SiteSettings, SolutionIconKey } from '../../types/loop';
+import {
+  DEFAULT_ABOUT_DROPDOWN_ITEMS,
+  DEFAULT_MORE_NAV_ITEMS,
+  DEFAULT_NAV_ITEMS,
+  DEFAULT_NAVBAR_SOCIALS,
+  DEFAULT_TEAM_MEMBERS,
+} from '../../data/seedData';
+import type {
+  NavbarSocialItem,
+  NavLinkItem,
+  SiteSettings,
+  SocialPlatform,
+  SolutionIconKey,
+  TeamMember,
+} from '../../types/loop';
+import {
+  resolveNavbarSocials,
+  SOCIAL_PLATFORM_LABELS,
+  SocialIcon,
+} from '../../components/SocialIcon';
 
-type SettingsSection = 'brand_home' | 'about_quality' | 'solutions_custom_bulk' | 'contact_legal';
+type SettingsSection =
+  | 'brand_home'
+  | 'navbar'
+  | 'about_quality'
+  | 'team'
+  | 'solutions_custom_bulk'
+  | 'contact_legal';
 
 const ICON_OPTIONS: { value: SolutionIconKey; label: string }[] = [
   { value: 'building', label: 'Corporate / Building' },
@@ -16,11 +41,23 @@ const ICON_OPTIONS: { value: SolutionIconKey; label: string }[] = [
   { value: 'store', label: 'Retail / Commercial' },
 ];
 
+type ImageFieldKey =
+  | 'logo_url'
+  | 'footer_logo_url'
+  | 'hero_image_url'
+  | 'quality_preview_image'
+  | 'custom_promo_image'
+  | 'about_image_url'
+  | 'quality_facility_image'
+  | 'custom_label_hero_image';
+
 export const AdminSettingsTab: React.FC = () => {
-  const { siteSettings, updateSiteSettings, uploadAdminMedia } = useLoop();
+  const { siteSettings, certificates, updateSiteSettings, uploadAdminMedia } = useLoop();
   const [draft, setDraft] = useState<SiteSettings>(siteSettings);
   const [section, setSection] = useState<SettingsSection>('brand_home');
   const [saving, setSaving] = useState(false);
+  const [uploadingField, setUploadingField] = useState<ImageFieldKey | null>(null);
+  const [uploadingMemberId, setUploadingMemberId] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,58 +76,82 @@ export const AdminSettingsTab: React.FC = () => {
   const uploadField = async (
     file: File | undefined,
     folder: string,
-    field:
-      | 'logo_url'
-      | 'hero_image_url'
-      | 'quality_preview_image'
-      | 'custom_promo_image'
-      | 'about_image_url'
-      | 'quality_facility_image'
-      | 'custom_label_hero_image'
+    field: ImageFieldKey
   ) => {
     if (!file) return;
+    setSavedMsg(null);
+    setUploadingField(field);
     const res = await uploadAdminMedia(file, folder);
     if (res.ok && res.url) {
-      setDraft((prev) => ({ ...prev, [field]: res.url as string }));
+      const nextDraft: SiteSettings = { ...draft, [field]: res.url };
+      setDraft(nextDraft);
+      if (field === 'logo_url' || field === 'footer_logo_url') {
+        const saveRes = await updateSiteSettings(nextDraft);
+        setSavedMsg(
+          saveRes.ok
+            ? 'Logo uploaded and applied to the website.'
+            : saveRes.error || 'Logo uploaded, but saving settings failed.'
+        );
+      }
     } else if (res.error) {
       setSavedMsg(res.error);
     }
+    setUploadingField(null);
+  };
+
+  const clearLogoField = async (field: 'logo_url' | 'footer_logo_url') => {
+    setSavedMsg(null);
+    const nextDraft: SiteSettings = { ...draft, [field]: '' };
+    setDraft(nextDraft);
+    setSaving(true);
+    const saveRes = await updateSiteSettings(nextDraft);
+    setSaving(false);
+    setSavedMsg(
+      saveRes.ok
+        ? 'Logo removed and saved.'
+        : saveRes.error || 'Failed to save logo removal.'
+    );
   };
 
   const renderImageInput = (
     label: string,
-    field:
-      | 'logo_url'
-      | 'hero_image_url'
-      | 'quality_preview_image'
-      | 'custom_promo_image'
-      | 'about_image_url'
-      | 'quality_facility_image'
-      | 'custom_label_hero_image',
+    field: ImageFieldKey,
     folder: string
-  ) => (
-    <div>
-      <label className="block text-xs font-medium text-slate-700 mb-1">{label}</label>
-      <div className="flex gap-2">
-        <input
-          type="text"
-          value={draft[field]}
-          onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
-          className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-md"
-        />
-        <label className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer shrink-0">
-          <UploadCloud className="w-4 h-4 text-[#16A6D8]" />
-          Upload
+  ) => {
+    const isUploading = uploadingField === field;
+    return (
+      <div>
+        <label className="block text-xs font-medium text-slate-700 mb-1">{label}</label>
+        <div className="flex gap-2">
           <input
-            type="file"
-            accept="image/*"
-            onChange={(e) => uploadField(e.target.files?.[0], folder, field)}
-            className="hidden"
+            type="text"
+            value={draft[field] || ''}
+            onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
+            placeholder="https://... or upload an image"
+            className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-md"
           />
-        </label>
+          <label className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer shrink-0">
+            <UploadCloud className="w-4 h-4 text-[#16A6D8]" />
+            {isUploading ? 'Uploading...' : 'Upload'}
+            <input
+              type="file"
+              accept="image/*"
+              disabled={isUploading}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                uploadField(file, folder, field);
+              }}
+              className="hidden"
+            />
+          </label>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
+
+  const headerLogoPreview = draft.logo_url?.trim() || '';
+  const footerLogoPreview = draft.footer_logo_url?.trim() || draft.logo_url?.trim() || '';
 
   return (
     <form onSubmit={handleSave} className="space-y-6 max-w-5xl">
@@ -116,7 +177,9 @@ export const AdminSettingsTab: React.FC = () => {
         {(
           [
             { key: 'brand_home', label: 'Brand, Home & Testimonials' },
+            { key: 'navbar', label: 'Navbar & Navigation' },
             { key: 'about_quality', label: 'About & Quality' },
+            { key: 'team', label: 'Our Team' },
             { key: 'solutions_custom_bulk', label: 'Solutions, Custom & Bulk' },
             { key: 'contact_legal', label: 'Contact, SEO & Legal' },
           ] as const
@@ -145,6 +208,88 @@ export const AdminSettingsTab: React.FC = () => {
       {/* 1. BRAND, HOME & TESTIMONIALS */}
       {section === 'brand_home' && (
         <div className="space-y-6">
+          {/* Header & Footer Logo Manager */}
+          <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+            <div className="border-b border-slate-100 pb-2">
+              <h3 className="text-sm font-bold text-[#102A43]">
+                Website Logo (Header &amp; Footer)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Upload your brand logo to replace the LOOP wordmark in the top navigation bar and footer. Uploading or removing saves immediately.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-4 rounded-lg border border-slate-200 bg-white space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-600">
+                    Header Preview (Light Background)
+                  </span>
+                  {draft.logo_url?.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => clearLogoField('logo_url')}
+                      className="text-xs font-semibold text-red-700 hover:underline cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="h-14 flex items-center px-3 rounded border border-dashed border-slate-200 bg-slate-50/60">
+                  {headerLogoPreview ? (
+                    <img
+                      src={headerLogoPreview}
+                      alt={draft.brand_name || 'Header Logo Preview'}
+                      referrerPolicy="no-referrer"
+                      className="h-9 w-auto max-w-[180px] object-contain"
+                    />
+                  ) : (
+                    <span className="text-xs text-slate-400">
+                      Default LOOP wordmark active
+                    </span>
+                  )}
+                </div>
+                {renderImageInput('Primary / Header Logo URL', 'logo_url', 'branding')}
+              </div>
+
+              <div className="p-4 rounded-lg border border-slate-200 bg-white space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-600">
+                    Footer Preview (Dark Navy Background)
+                  </span>
+                  {draft.footer_logo_url?.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => clearLogoField('footer_logo_url')}
+                      className="text-xs font-semibold text-red-700 hover:underline cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="h-14 flex items-center px-3 rounded bg-[#102A43]">
+                  {footerLogoPreview ? (
+                    <img
+                      src={footerLogoPreview}
+                      alt={draft.brand_name || 'Footer Logo Preview'}
+                      referrerPolicy="no-referrer"
+                      className="h-9 w-auto max-w-[180px] object-contain"
+                    />
+                  ) : (
+                    <span className="text-xs text-slate-300">
+                      Default LOOP wordmark active
+                    </span>
+                  )}
+                </div>
+                {renderImageInput(
+                  'Footer Logo URL (Optional — uses Header Logo if empty)',
+                  'footer_logo_url',
+                  'branding'
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
             <h3 className="text-sm font-bold text-[#102A43] border-b border-slate-100 pb-2">
               Brand Identity &amp; Hero Banner
@@ -168,12 +313,9 @@ export const AdminSettingsTab: React.FC = () => {
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
                 />
               </div>
-              {renderImageInput(
-                'Custom Brand Logo URL (empty for LOOP wordmark)',
-                'logo_url',
-                'branding'
-              )}
-              {renderImageInput('Hero Banner Image URL', 'hero_image_url', 'hero')}
+              <div className="sm:col-span-2">
+                {renderImageInput('Hero Banner Image URL', 'hero_image_url', 'hero')}
+              </div>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Hero Headline</label>
@@ -698,9 +840,495 @@ export const AdminSettingsTab: React.FC = () => {
                 </div>
               ))}
             </div>
+
+            <div className="space-y-3 pt-3 border-t border-slate-100">
+              <div>
+                <p className="text-xs font-semibold text-slate-700">
+                  Quality Assurance Documents (Selected from Certificates)
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Choose which uploaded certificates appear on the Quality Assurance page, then click Save All Changes.
+                </p>
+              </div>
+              {certificates.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No certificates uploaded yet. Add them under Content &amp; Media → Certificates.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {certificates.map((cert) => {
+                    const selectedIds =
+                      draft.quality_certificate_ids ?? certificates.map((c) => c.id);
+                    const checked = selectedIds.includes(cert.id);
+                    return (
+                      <label
+                        key={cert.id}
+                        className={`flex items-start gap-2.5 p-3 rounded border text-xs cursor-pointer ${
+                          checked
+                            ? 'bg-[#DFF7FC]/50 border-[#16A6D8]/40 text-[#073B73]'
+                            : 'bg-slate-50 border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const nextIds = e.target.checked
+                              ? Array.from(new Set([...selectedIds, cert.id]))
+                              : selectedIds.filter((id) => id !== cert.id);
+                            setDraft({ ...draft, quality_certificate_ids: nextIds });
+                          }}
+                          className="mt-0.5 rounded border-slate-300 text-[#073B73]"
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-semibold truncate">{cert.title}</span>
+                          <span className="block text-[11px] text-slate-500">
+                            {cert.status_label}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
+
+      {/* 2B. OUR TEAM */}
+      {section === 'team' && (() => {
+        const teamList: TeamMember[] = draft.team_members ?? DEFAULT_TEAM_MEMBERS;
+        const updateTeamList = (next: TeamMember[]) =>
+          setDraft({ ...draft, team_members: next });
+
+        const moveMember = (index: number, dir: -1 | 1) => {
+          const target = index + dir;
+          if (target < 0 || target >= teamList.length) return;
+          const next = [...teamList];
+          [next[index], next[target]] = [next[target], next[index]];
+          updateTeamList(next);
+        };
+
+        const handleMemberPhotoUpload = async (
+          memberId: string,
+          file: File | undefined
+        ) => {
+          if (!file) return;
+          setSavedMsg(null);
+          setUploadingMemberId(memberId);
+          const res = await uploadAdminMedia(file, 'team');
+          if (res.ok && res.url) {
+            updateTeamList(
+              teamList.map((m) => (m.id === memberId ? { ...m, photo_url: res.url } : m))
+            );
+          } else if (res.error) {
+            setSavedMsg(res.error);
+          }
+          setUploadingMemberId(null);
+        };
+
+        return (
+          <div className="space-y-6">
+            <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+              <h3 className="text-sm font-bold text-[#102A43] border-b border-slate-100 pb-2">
+                Our Team Page Header
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Team Page Title
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      draft.team_hero_title ??
+                      'Meet the Team Behind LOOP Drinking Water'
+                    }
+                    onChange={(e) =>
+                      setDraft({ ...draft, team_hero_title: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Team Page Subtitle
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      draft.team_hero_subtitle ??
+                      'Dedicated specialists overseeing brand stewardship, quality compliance, custom-label coordination, and reliable nationwide supply.'
+                    }
+                    onChange={(e) =>
+                      setDraft({ ...draft, team_hero_subtitle: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#102A43]">Team Members</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Add or edit team members, toggle visibility on the website, and enable or disable each social link individually.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateTeamList([
+                      ...teamList,
+                      {
+                        id: `team-${Date.now()}`,
+                        name: '',
+                        role: '',
+                        bio: '',
+                        photo_url: '',
+                        is_active: true,
+                        facebook_url: '',
+                        facebook_active: false,
+                        whatsapp_number: '',
+                        whatsapp_active: false,
+                        instagram_url: '',
+                        instagram_active: false,
+                        linkedin_url: '',
+                        linkedin_active: false,
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#073B73] border border-slate-300 rounded hover:bg-slate-50 cursor-pointer self-start"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Team Member
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                {teamList.map((member, idx) => {
+                  const isUploadingPhoto = uploadingMemberId === member.id;
+                  const isActive = member.is_active !== false;
+
+                  return (
+                    <div
+                      key={member.id}
+                      className={`p-4 rounded-lg border space-y-4 ${
+                        isActive
+                          ? 'border-slate-200 bg-slate-50'
+                          : 'border-slate-200 bg-slate-100/70 opacity-80'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-md border border-slate-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
+                            {member.photo_url?.trim() ? (
+                              <img
+                                src={member.photo_url}
+                                alt={member.name || 'Team member'}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-xs font-bold text-[#073B73]">
+                                {(member.name || 'LP').slice(0, 2).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-[#102A43]">
+                              {member.name.trim() || `Team Member #${idx + 1}`}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {member.role.trim() || 'Role not set'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <label
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer ${
+                              isActive
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                : 'bg-white border-slate-300 text-slate-500'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isActive}
+                              onChange={(e) => {
+                                const next = [...teamList];
+                                next[idx] = { ...member, is_active: e.target.checked };
+                                updateTeamList(next);
+                              }}
+                              className="rounded border-slate-300 text-[#073B73]"
+                            />
+                            {isActive ? 'Active' : 'Inactive'}
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => moveMember(idx, -1)}
+                            disabled={idx === 0}
+                            aria-label="Move member up"
+                            className="p-1.5 text-slate-600 hover:bg-white rounded disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveMember(idx, 1)}
+                            disabled={idx === teamList.length - 1}
+                            aria-label="Move member down"
+                            className="p-1.5 text-slate-600 hover:bg-white rounded disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateTeamList(teamList.filter((m) => m.id !== member.id))
+                            }
+                            aria-label="Remove team member"
+                            className="p-1.5 text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            Full Name
+                          </label>
+                          <input
+                            type="text"
+                            value={member.name}
+                            onChange={(e) => {
+                              const next = [...teamList];
+                              next[idx] = { ...member, name: e.target.value };
+                              updateTeamList(next);
+                            }}
+                            placeholder="e.g. Arifur Rahman"
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            Designation / Role
+                          </label>
+                          <input
+                            type="text"
+                            value={member.role}
+                            onChange={(e) => {
+                              const next = [...teamList];
+                              next[idx] = { ...member, role: e.target.value };
+                              updateTeamList(next);
+                            }}
+                            placeholder="e.g. Operations Lead"
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            Photo URL or Upload
+                          </label>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={member.photo_url || ''}
+                              onChange={(e) => {
+                                const next = [...teamList];
+                                next[idx] = { ...member, photo_url: e.target.value };
+                                updateTeamList(next);
+                              }}
+                              placeholder="https://..."
+                              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                            />
+                            <label className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded hover:bg-slate-100 cursor-pointer shrink-0">
+                              <UploadCloud className="w-3.5 h-3.5 text-[#16A6D8]" />
+                              {isUploadingPhoto ? '...' : 'Upload'}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={isUploadingPhoto}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  handleMemberPhotoUpload(member.id, file);
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Short Bio (Optional)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={member.bio || ''}
+                          onChange={(e) => {
+                            const next = [...teamList];
+                            next[idx] = { ...member, bio: e.target.value };
+                            updateTeamList(next);
+                          }}
+                          placeholder="Brief background or role responsibility..."
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                        />
+                      </div>
+
+                      {/* Social Links with individual Active / Inactive toggles */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-md space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-[#102A43]">
+                              Facebook
+                            </span>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(member.facebook_active)}
+                                onChange={(e) => {
+                                  const next = [...teamList];
+                                  next[idx] = { ...member, facebook_active: e.target.checked };
+                                  updateTeamList(next);
+                                }}
+                                className="rounded border-slate-300 text-[#073B73]"
+                              />
+                              {member.facebook_active ? 'Active' : 'Inactive'}
+                            </label>
+                          </div>
+                          <input
+                            type="text"
+                            value={member.facebook_url || ''}
+                            onChange={(e) => {
+                              const next = [...teamList];
+                              next[idx] = { ...member, facebook_url: e.target.value };
+                              updateTeamList(next);
+                            }}
+                            placeholder="https://facebook.com/username"
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded"
+                          />
+                        </div>
+
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-md space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-[#102A43]">
+                              WhatsApp
+                            </span>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(member.whatsapp_active)}
+                                onChange={(e) => {
+                                  const next = [...teamList];
+                                  next[idx] = { ...member, whatsapp_active: e.target.checked };
+                                  updateTeamList(next);
+                                }}
+                                className="rounded border-slate-300 text-[#073B73]"
+                              />
+                              {member.whatsapp_active ? 'Active' : 'Inactive'}
+                            </label>
+                          </div>
+                          <input
+                            type="text"
+                            value={member.whatsapp_number || ''}
+                            onChange={(e) => {
+                              const next = [...teamList];
+                              next[idx] = { ...member, whatsapp_number: e.target.value };
+                              updateTeamList(next);
+                            }}
+                            placeholder="88017XXXXXXXX (with country code)"
+                            className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded"
+                          />
+                        </div>
+
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-md space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-[#102A43]">
+                              Instagram
+                            </span>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(member.instagram_active)}
+                                onChange={(e) => {
+                                  const next = [...teamList];
+                                  next[idx] = { ...member, instagram_active: e.target.checked };
+                                  updateTeamList(next);
+                                }}
+                                className="rounded border-slate-300 text-[#073B73]"
+                              />
+                              {member.instagram_active ? 'Active' : 'Inactive'}
+                            </label>
+                          </div>
+                          <input
+                            type="text"
+                            value={member.instagram_url || ''}
+                            onChange={(e) => {
+                              const next = [...teamList];
+                              next[idx] = { ...member, instagram_url: e.target.value };
+                              updateTeamList(next);
+                            }}
+                            placeholder="https://instagram.com/username"
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded"
+                          />
+                        </div>
+
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-md space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-[#102A43]">
+                              LinkedIn
+                            </span>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(member.linkedin_active)}
+                                onChange={(e) => {
+                                  const next = [...teamList];
+                                  next[idx] = { ...member, linkedin_active: e.target.checked };
+                                  updateTeamList(next);
+                                }}
+                                className="rounded border-slate-300 text-[#073B73]"
+                              />
+                              {member.linkedin_active ? 'Active' : 'Inactive'}
+                            </label>
+                          </div>
+                          <input
+                            type="text"
+                            value={member.linkedin_url || ''}
+                            onChange={(e) => {
+                              const next = [...teamList];
+                              next[idx] = { ...member, linkedin_url: e.target.value };
+                              updateTeamList(next);
+                            }}
+                            placeholder="https://linkedin.com/in/username"
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {teamList.length === 0 && (
+                  <p className="text-xs text-slate-500 py-2">
+                    No team members yet. Click &ldquo;Add Team Member&rdquo; above to add one.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 3. SOLUTIONS, CUSTOM & BULK */}
       {section === 'solutions_custom_bulk' && (
@@ -1146,6 +1774,522 @@ export const AdminSettingsTab: React.FC = () => {
               />
             </div>
           </div>
+        </div>
+      )}
+
+      {/* 5. NAVBAR & NAVIGATION */}
+      {section === 'navbar' && (
+        <div className="space-y-6">
+          <datalist id="loop-routes-list">
+            <option value="/" />
+            <option value="/about" />
+            <option value="/team" />
+            <option value="/products" />
+            <option value="/quality" />
+            <option value="/solutions" />
+            <option value="/custom-label" />
+            <option value="/bulk-order" />
+            <option value="/news" />
+            <option value="/faq" />
+            <option value="/certificates" />
+            <option value="/contact" />
+            <option value="/privacy" />
+            <option value="/terms" />
+          </datalist>
+
+          <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#102A43]">
+                  Navbar Button &amp; Dropdown Label
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Customize the top-right Order button and dropdown menu label, then click Save All Changes.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setDraft({
+                    ...draft,
+                    nav_items: DEFAULT_NAV_ITEMS,
+                    more_nav_items: DEFAULT_MORE_NAV_ITEMS,
+                    navbar_more_label: 'More',
+                    navbar_cta_label: 'Order Now',
+                    navbar_cta_visible: true,
+                    navbar_socials: DEFAULT_NAVBAR_SOCIALS,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 border border-slate-300 rounded hover:bg-slate-50 cursor-pointer self-start"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Default Navbar
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Dropdown Menu Label
+                </label>
+                <input
+                  type="text"
+                  value={draft.navbar_more_label ?? 'More'}
+                  onChange={(e) => setDraft({ ...draft, navbar_more_label: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Order Button Text
+                </label>
+                <input
+                  type="text"
+                  value={draft.navbar_cta_label ?? 'Order Now'}
+                  onChange={(e) => setDraft({ ...draft, navbar_cta_label: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 pb-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.navbar_cta_visible !== false}
+                  onChange={(e) =>
+                    setDraft({ ...draft, navbar_cta_visible: e.target.checked })
+                  }
+                  className="rounded border-slate-300 text-[#073B73]"
+                />
+                Show Order Button in Navbar
+              </label>
+            </div>
+          </div>
+
+          {(() => {
+            const socialList: NavbarSocialItem[] = resolveNavbarSocials(draft);
+            const updateSocialList = (next: NavbarSocialItem[]) =>
+              setDraft({ ...draft, navbar_socials: next });
+
+            const moveSocial = (index: number, dir: -1 | 1) => {
+              const target = index + dir;
+              if (target < 0 || target >= socialList.length) return;
+              const next = [...socialList];
+              [next[index], next[target]] = [next[target], next[index]];
+              updateSocialList(next);
+            };
+
+            return (
+              <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#102A43]">
+                      Navbar Social Media Logos
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Show icon-only social media buttons in the top navbar and toggle each platform Active or Inactive.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSocialList([
+                        ...socialList,
+                        {
+                          id: `soc-${Date.now()}`,
+                          platform: 'facebook',
+                          url: 'https://facebook.com',
+                          is_active: true,
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#073B73] border border-slate-300 rounded hover:bg-slate-50 cursor-pointer self-start"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Social Icon
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {socialList.map((soc, idx) => {
+                    const isActive = soc.is_active !== false;
+                    return (
+                      <div
+                        key={soc.id}
+                        className={`grid grid-cols-1 sm:grid-cols-12 gap-2.5 p-3 rounded-md border items-center ${
+                          isActive
+                            ? 'bg-slate-50 border-slate-200'
+                            : 'bg-slate-100/70 border-slate-200 opacity-75'
+                        }`}
+                      >
+                        <div className="sm:col-span-3 flex items-center gap-2">
+                          <span className="w-8 h-8 rounded border border-slate-200 bg-white flex items-center justify-center text-[#073B73] shrink-0">
+                            <SocialIcon platform={soc.platform} className="w-4 h-4" />
+                          </span>
+                          <select
+                            value={soc.platform}
+                            onChange={(e) => {
+                              const next = [...socialList];
+                              next[idx] = {
+                                ...soc,
+                                platform: e.target.value as SocialPlatform,
+                              };
+                              updateSocialList(next);
+                            }}
+                            className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                          >
+                            {(Object.keys(SOCIAL_PLATFORM_LABELS) as SocialPlatform[]).map(
+                              (key) => (
+                                <option key={key} value={key}>
+                                  {SOCIAL_PLATFORM_LABELS[key]}
+                                </option>
+                              )
+                            )}
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-5">
+                          <input
+                            type="text"
+                            value={soc.url}
+                            onChange={(e) => {
+                              const next = [...socialList];
+                              next[idx] = { ...soc, url: e.target.value };
+                              updateSocialList(next);
+                            }}
+                            placeholder={
+                              soc.platform === 'whatsapp'
+                                ? '88017XXXXXXXX or https://wa.me/...'
+                                : 'https://...'
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2 flex items-center">
+                          <label
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer ${
+                              isActive
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                : 'bg-white border-slate-300 text-slate-500'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isActive}
+                              onChange={(e) => {
+                                const next = [...socialList];
+                                next[idx] = { ...soc, is_active: e.target.checked };
+                                updateSocialList(next);
+                              }}
+                              className="rounded border-slate-300 text-[#073B73]"
+                            />
+                            {isActive ? 'Active' : 'Inactive'}
+                          </label>
+                        </div>
+
+                        <div className="sm:col-span-2 flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => moveSocial(idx, -1)}
+                            disabled={idx === 0}
+                            aria-label="Move social icon up"
+                            className="p-1.5 text-slate-600 hover:bg-white rounded disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveSocial(idx, 1)}
+                            disabled={idx === socialList.length - 1}
+                            aria-label="Move social icon down"
+                            className="p-1.5 text-slate-600 hover:bg-white rounded disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSocialList(socialList.filter((x) => x.id !== soc.id))
+                            }
+                            aria-label="Delete social icon"
+                            className="p-1.5 text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {socialList.length === 0 && (
+                    <p className="text-xs text-slate-500 py-2">
+                      No social icons configured. Click &ldquo;Add Social Icon&rdquo; above to add one.
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {(
+            [
+              {
+                key: 'nav_items' as const,
+                title: 'Primary Navigation Links',
+                subtitle: 'Main links displayed horizontally in the top bar (and in mobile menu).',
+                defaults: DEFAULT_NAV_ITEMS,
+                idPrefix: 'nav',
+              },
+              {
+                key: 'more_nav_items' as const,
+                title: 'Dropdown ("More") Navigation Links',
+                subtitle: 'Secondary links nested inside the dropdown menu on desktop.',
+                defaults: DEFAULT_MORE_NAV_ITEMS,
+                idPrefix: 'more',
+              },
+            ] as const
+          ).map((group) => {
+            const list: NavLinkItem[] = draft[group.key] ?? group.defaults;
+            const updateList = (next: NavLinkItem[]) =>
+              setDraft({ ...draft, [group.key]: next });
+
+            const moveItem = (index: number, dir: -1 | 1) => {
+              const target = index + dir;
+              if (target < 0 || target >= list.length) return;
+              const next = [...list];
+              [next[index], next[target]] = [next[target], next[index]];
+              updateList(next);
+            };
+
+            return (
+              <div
+                key={group.key}
+                className="bg-white border border-slate-200 rounded-lg p-6 space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#102A43]">{group.title}</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">{group.subtitle}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateList([
+                        ...list,
+                        {
+                          id: `${group.idPrefix}-${Date.now()}`,
+                          label: 'New Link',
+                          to: '/',
+                          is_visible: true,
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#073B73] border border-slate-300 rounded hover:bg-slate-50 cursor-pointer self-start"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Link
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {list.map((item, idx) => {
+                    const effectiveChildren: NavLinkItem[] =
+                      group.key === 'nav_items'
+                        ? item.children !== undefined
+                          ? item.children
+                          : item.id === 'nav-about' || item.to === '/about'
+                            ? DEFAULT_ABOUT_DROPDOWN_ITEMS
+                            : []
+                        : [];
+
+                    const updateChildren = (nextChildren: NavLinkItem[]) => {
+                      const next = [...list];
+                      next[idx] = { ...item, children: nextChildren };
+                      updateList(next);
+                    };
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 bg-slate-50 rounded-md border border-slate-200 space-y-2.5"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                          <div className="sm:col-span-4">
+                            <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                              Menu Text
+                            </label>
+                            <input
+                              type="text"
+                              value={item.label}
+                              onChange={(e) => {
+                                const next = [...list];
+                                next[idx] = { ...item, label: e.target.value };
+                                updateList(next);
+                              }}
+                              placeholder="Menu Label"
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-4">
+                            <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                              Path or URL
+                            </label>
+                            <input
+                              type="text"
+                              list="loop-routes-list"
+                              value={item.to}
+                              onChange={(e) => {
+                                const next = [...list];
+                                next[idx] = { ...item, to: e.target.value };
+                                updateList(next);
+                              }}
+                              placeholder="/products or https://..."
+                              className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2 flex items-center pt-3 sm:pt-4">
+                            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={item.is_visible !== false}
+                                onChange={(e) => {
+                                  const next = [...list];
+                                  next[idx] = { ...item, is_visible: e.target.checked };
+                                  updateList(next);
+                                }}
+                                className="rounded border-slate-300 text-[#073B73]"
+                              />
+                              Visible
+                            </label>
+                          </div>
+
+                          <div className="sm:col-span-2 flex items-center justify-end gap-1 pt-1 sm:pt-4">
+                            {group.key === 'nav_items' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateChildren([
+                                    ...effectiveChildren,
+                                    {
+                                      id: `${item.id}-sub-${Date.now()}`,
+                                      label: 'Sub-link',
+                                      to: '/team',
+                                      is_visible: true,
+                                    },
+                                  ])
+                                }
+                                title="Add dropdown sub-link"
+                                className="px-2 py-1 text-[11px] font-semibold text-[#073B73] bg-white border border-slate-300 rounded hover:bg-slate-100 cursor-pointer"
+                              >
+                                + Sub
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => moveItem(idx, -1)}
+                              disabled={idx === 0}
+                              aria-label="Move link up"
+                              className="p-1.5 text-slate-600 hover:bg-white rounded disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveItem(idx, 1)}
+                              disabled={idx === list.length - 1}
+                              aria-label="Move link down"
+                              className="p-1.5 text-slate-600 hover:bg-white rounded disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateList(list.filter((x) => x.id !== item.id))}
+                              aria-label="Delete link"
+                              className="p-1.5 text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {group.key === 'nav_items' && effectiveChildren.length > 0 && (
+                          <div className="pl-4 border-l-2 border-[#16A6D8]/40 space-y-2 pt-1">
+                            <p className="text-[11px] font-semibold text-[#073B73]">
+                              Dropdown Sub-links (shown when clicking &ldquo;{item.label}&rdquo;)
+                            </p>
+                            {effectiveChildren.map((sub, subIdx) => (
+                              <div
+                                key={sub.id}
+                                className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2 bg-white rounded border border-slate-200 items-center"
+                              >
+                                <input
+                                  type="text"
+                                  value={sub.label}
+                                  onChange={(e) => {
+                                    const nextSub = [...effectiveChildren];
+                                    nextSub[subIdx] = { ...sub, label: e.target.value };
+                                    updateChildren(nextSub);
+                                  }}
+                                  placeholder="Sub-link Label"
+                                  className="sm:col-span-4 px-2 py-1 text-xs border border-slate-300 rounded"
+                                />
+                                <input
+                                  type="text"
+                                  list="loop-routes-list"
+                                  value={sub.to}
+                                  onChange={(e) => {
+                                    const nextSub = [...effectiveChildren];
+                                    nextSub[subIdx] = { ...sub, to: e.target.value };
+                                    updateChildren(nextSub);
+                                  }}
+                                  placeholder="/team"
+                                  className="sm:col-span-4 px-2 py-1 text-xs font-mono border border-slate-300 rounded"
+                                />
+                                <label className="sm:col-span-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={sub.is_visible !== false}
+                                    onChange={(e) => {
+                                      const nextSub = [...effectiveChildren];
+                                      nextSub[subIdx] = { ...sub, is_visible: e.target.checked };
+                                      updateChildren(nextSub);
+                                    }}
+                                    className="rounded border-slate-300 text-[#073B73]"
+                                  />
+                                  Visible
+                                </label>
+                                <div className="sm:col-span-2 flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateChildren(
+                                        effectiveChildren.filter((c) => c.id !== sub.id)
+                                      )
+                                    }
+                                    aria-label="Delete sub-link"
+                                    className="p-1 text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {list.length === 0 && (
+                    <p className="text-xs text-slate-500 py-2">
+                      No links configured. Click &ldquo;Add Link&rdquo; above to add one.
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </form>

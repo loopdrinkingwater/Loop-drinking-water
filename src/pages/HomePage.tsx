@@ -47,58 +47,55 @@ export const HomePage: React.FC = () => {
   return (
     <div>
       {/* Hero Section */}
-      <section className="bg-gradient-to-b from-[#DFF7FC]/55 to-white border-b border-slate-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center">
-              <p className="text-xs font-semibold tracking-wider uppercase text-[#16A6D8] mb-3">
-                {siteSettings.tagline}
-              </p>
-              <h1 className="font-display text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-[#073B73] tracking-tight leading-[1.1] mb-5">
-                {siteSettings.hero_headline}
-              </h1>
-              <p className="text-base sm:text-lg text-[#102A43]/80 leading-relaxed max-w-xl mb-8">
-                {siteSettings.hero_subheadline}
-              </p>
-              <div className="flex flex-wrap items-center gap-4">
-                <Link
-                  to="/products"
-                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#073B73] hover:bg-[#0a4c94] rounded-md transition-colors"
-                >
-                  Explore Products
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => openOrderModal()}
-                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#073B73] bg-white border border-[#073B73]/30 hover:border-[#073B73] hover:bg-[#DFF7FC]/30 rounded-md transition-colors cursor-pointer"
-                >
-                  Order Now
-                </button>
-              </div>
-              <div className="mt-8 pt-6 border-t border-slate-200/80 grid grid-cols-3 gap-4 text-left max-w-lg">
-                <div>
-                  <p className="text-sm font-bold text-[#073B73]">250ml – 5L</p>
-                  <p className="text-xs text-slate-500 mt-0.5">Complete size range</p>
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-[#073B73]">Custom Labels</p>
-                  <p className="text-xs text-slate-500 mt-0.5">Events &amp; hospitality</p>
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-[#073B73]">Direct Supply</p>
-                  <p className="text-xs text-slate-500 mt-0.5">Across Bangladesh</p>
-                </div>
-              </div>
-            </div>
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#DFF7FC]/55 to-white border-b border-slate-100">
+        <div className="absolute inset-0 z-0" aria-hidden="true">
+          <SafeImage
+            src={siteSettings.hero_image_url}
+            alt="LOOP Drinking Water bottles showcase"
+            className="w-full h-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#f7fcfe]/95 via-[#f7fcfe]/80 to-[#f7fcfe]/25 lg:from-[#f7fcfe]/95 lg:via-[#f7fcfe]/70 lg:to-transparent" />
+        </div>
 
-            <div className="lg:col-span-6">
-              <div className="h-full min-h-[320px] lg:min-h-[440px] rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
-                <SafeImage
-                  src={siteSettings.hero_image_url}
-                  alt="LOOP Drinking Water bottles showcase"
-                  className="w-full h-full object-cover"
-                />
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-24">
+          <div className="max-w-xl">
+            <p className="text-xs font-semibold tracking-wider uppercase text-[#16A6D8] mb-3">
+              {siteSettings.tagline}
+            </p>
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-[#073B73] tracking-tight leading-[1.1] mb-5">
+              {siteSettings.hero_headline}
+            </h1>
+            <p className="text-base sm:text-lg text-[#102A43]/85 leading-relaxed mb-8">
+              {siteSettings.hero_subheadline}
+            </p>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link
+                to="/products"
+                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#073B73] hover:bg-[#0a4c94] rounded-md transition-colors shadow-sm"
+              >
+                Explore Products
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => openOrderModal()}
+                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#073B73] bg-white/95 border border-[#073B73]/30 hover:border-[#073B73] hover:bg-[#DFF7FC]/40 rounded-md transition-colors cursor-pointer shadow-sm"
+              >
+                Order Now
+              </button>
+            </div>
+            <div className="mt-8 pt-6 border-t border-slate-300/70 grid grid-cols-3 gap-4 text-left max-w-lg">
+              <div>
+                <p className="text-sm font-bold text-[#073B73]">250ml – 5L</p>
+                <p className="text-xs text-slate-600 mt-0.5">Complete size range</p>
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[#073B73]">Custom Labels</p>
+                <p className="text-xs text-slate-600 mt-0.5">Events &amp; hospitality</p>
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[#073B73]">Direct Supply</p>
+                <p className="text-xs text-slate-600 mt-0.5">Across Bangladesh</p>
               </div>
             </div>
           </div>

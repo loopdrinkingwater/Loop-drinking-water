@@ -93,8 +93,9 @@ export const CustomLabelPage: React.FC = () => {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (step !== 3 || submitting) return;
     setError(null);
 
     if (logoFile) {
@@ -271,6 +272,8 @@ export const CustomLabelPage: React.FC = () => {
                           if (n < step) {
                             setError(null);
                             setStep(n as 1 | 2 | 3);
+                          } else if (n === step + 1) {
+                            nextStep();
                           }
                         }}
                         className={`w-8 h-8 rounded-md text-xs font-bold tabular-nums transition-colors ${
@@ -278,6 +281,8 @@ export const CustomLabelPage: React.FC = () => {
                             ? 'bg-[#073B73] text-white'
                             : n < step
                             ? 'bg-[#DFF7FC] text-[#073B73] cursor-pointer'
+                            : n === step + 1
+                            ? 'bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer'
                             : 'bg-slate-100 text-slate-400'
                         }`}
                       >
@@ -293,7 +298,15 @@ export const CustomLabelPage: React.FC = () => {
                   </p>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-5">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (step < 3) {
+                      nextStep();
+                    }
+                  }}
+                  className="space-y-5"
+                >
                   {step === 1 && (
                     <div className="space-y-4">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -528,6 +541,7 @@ export const CustomLabelPage: React.FC = () => {
 
                     {step < 3 ? (
                       <button
+                        key="custom-label-continue-btn"
                         type="button"
                         onClick={nextStep}
                         className="inline-flex items-center gap-1.5 px-6 py-2.5 text-sm font-semibold text-white bg-[#073B73] hover:bg-[#0a4c94] rounded-md cursor-pointer"
@@ -537,7 +551,9 @@ export const CustomLabelPage: React.FC = () => {
                       </button>
                     ) : (
                       <button
-                        type="submit"
+                        key="custom-label-submit-btn"
+                        type="button"
+                        onClick={() => void handleSubmit()}
                         disabled={submitting}
                         className="px-6 py-2.5 text-sm font-semibold text-white bg-[#16A6D8] hover:bg-[#1292bf] disabled:opacity-60 rounded-md cursor-pointer"
                       >

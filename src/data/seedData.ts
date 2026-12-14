@@ -6,11 +6,101 @@ import type {
   CustomLabelRequest,
   FaqItem,
   GalleryItem,
+  NavbarSocialItem,
+  NavLinkItem,
   NewsArticle,
   OrderRecord,
   Product,
   SiteSettings,
+  TeamMember,
 } from '../types/loop';
+
+export const DEFAULT_ABOUT_DROPDOWN_ITEMS: NavLinkItem[] = [
+  { id: 'about-overview', label: 'About Us', to: '/about', is_visible: true },
+  { id: 'about-team', label: 'Our Team', to: '/team', is_visible: true },
+];
+
+export const DEFAULT_NAV_ITEMS: NavLinkItem[] = [
+  { id: 'nav-home', label: 'Home', to: '/', is_visible: true },
+  {
+    id: 'nav-about',
+    label: 'About Us',
+    to: '/about',
+    is_visible: true,
+    children: DEFAULT_ABOUT_DROPDOWN_ITEMS,
+  },
+  { id: 'nav-products', label: 'Our Products', to: '/products', is_visible: true },
+  { id: 'nav-quality', label: 'Quality Assurance', to: '/quality', is_visible: true },
+  { id: 'nav-solutions', label: 'Business Solutions', to: '/solutions', is_visible: true },
+  { id: 'nav-custom-label', label: 'Custom Label', to: '/custom-label', is_visible: true },
+  { id: 'nav-bulk-order', label: 'Bulk Order', to: '/bulk-order', is_visible: true },
+];
+
+export const DEFAULT_MORE_NAV_ITEMS: NavLinkItem[] = [
+  { id: 'more-news', label: 'News & Media', to: '/news', is_visible: true },
+  { id: 'more-faq', label: 'FAQs', to: '/faq', is_visible: true },
+  { id: 'more-certificates', label: 'Certificates', to: '/certificates', is_visible: true },
+  { id: 'more-contact', label: 'Contact Us', to: '/contact', is_visible: true },
+];
+
+export const DEFAULT_NAVBAR_SOCIALS: NavbarSocialItem[] = [
+  { id: 'soc-fb', platform: 'facebook', url: 'https://facebook.com', is_active: true },
+  { id: 'soc-wa', platform: 'whatsapp', url: '8801700000000', is_active: true },
+  { id: 'soc-ig', platform: 'instagram', url: 'https://instagram.com', is_active: true },
+  { id: 'soc-li', platform: 'linkedin', url: 'https://linkedin.com', is_active: true },
+  { id: 'soc-yt', platform: 'youtube', url: 'https://youtube.com', is_active: false },
+];
+
+export const DEFAULT_TEAM_MEMBERS: TeamMember[] = [
+  {
+    id: 'team-1',
+    name: 'Arifur Rahman',
+    role: 'Founder & Brand Lead',
+    bio: 'Leads brand strategy, quality partnerships, and direct client service across Bangladesh.',
+    photo_url: '',
+    is_active: true,
+    facebook_url: 'https://facebook.com',
+    facebook_active: true,
+    whatsapp_number: '8801700000000',
+    whatsapp_active: true,
+    instagram_url: 'https://instagram.com',
+    instagram_active: false,
+    linkedin_url: 'https://linkedin.com',
+    linkedin_active: true,
+  },
+  {
+    id: 'team-2',
+    name: 'Nusrat Jahan',
+    role: 'Corporate & Custom Label Lead',
+    bio: 'Coordinates corporate bulk supply, hospitality hydration accounts, and custom-label proofs.',
+    photo_url: '',
+    is_active: true,
+    facebook_url: 'https://facebook.com',
+    facebook_active: false,
+    whatsapp_number: '8801700000000',
+    whatsapp_active: true,
+    instagram_url: 'https://instagram.com',
+    instagram_active: true,
+    linkedin_url: 'https://linkedin.com',
+    linkedin_active: true,
+  },
+  {
+    id: 'team-3',
+    name: 'Tariqul Islam',
+    role: 'Quality & Operations Coordinator',
+    bio: 'Oversees production partner scheduling, hygiene compliance documentation, and timely delivery.',
+    photo_url: '',
+    is_active: true,
+    facebook_url: 'https://facebook.com',
+    facebook_active: true,
+    whatsapp_number: '8801700000000',
+    whatsapp_active: true,
+    instagram_url: '',
+    instagram_active: false,
+    linkedin_url: 'https://linkedin.com',
+    linkedin_active: true,
+  },
+];
 
 export const SEED_PRODUCTS: Product[] = [
   {
@@ -104,6 +194,17 @@ export const SEED_SETTINGS: SiteSettings = {
   brand_name: 'LOOP Drinking Water',
   tagline: 'Pure Refreshment. Endless Possibilities.',
   logo_url: '',
+  footer_logo_url: '',
+  nav_items: DEFAULT_NAV_ITEMS,
+  more_nav_items: DEFAULT_MORE_NAV_ITEMS,
+  navbar_more_label: 'More',
+  navbar_cta_label: 'Order Now',
+  navbar_cta_visible: true,
+  navbar_socials: DEFAULT_NAVBAR_SOCIALS,
+  team_hero_title: 'Meet the Team Behind LOOP Drinking Water',
+  team_hero_subtitle:
+    'Dedicated specialists overseeing brand stewardship, quality compliance, custom-label coordination, and reliable nationwide supply.',
+  team_members: DEFAULT_TEAM_MEMBERS,
   hero_headline: 'Refresh Your World with LOOP.',
   hero_subheadline:
     'Clean, dependable bottled drinking water across Bangladesh—available in standard LOOP packaging or customized with your brand label for corporate events, hospitality, and daily supply.',
