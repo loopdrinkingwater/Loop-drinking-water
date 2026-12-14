@@ -9,6 +9,7 @@ export const AdminContentTab: React.FC = () => {
     faqs,
     certificates,
     gallery,
+    siteSettings,
     upsertNews,
     deleteNews,
     upsertFaq,
@@ -17,11 +18,13 @@ export const AdminContentTab: React.FC = () => {
     deleteCertificate,
     upsertGalleryItem,
     deleteGalleryItem,
+    updateSiteSettings,
     uploadAdminMedia,
   } = useLoop();
 
   const [section, setSection] = useState<'news' | 'faqs' | 'certificates' | 'gallery'>('news');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [togglingCertId, setTogglingCertId] = useState<string | null>(null);
 
   const [newsDraft, setNewsDraft] = useState<(Omit<NewsArticle, 'id'> & { id?: string }) | null>(
     null
@@ -30,9 +33,27 @@ export const AdminContentTab: React.FC = () => {
   const [certDraft, setCertDraft] = useState<
     (Omit<CertificateItem, 'id' | 'updated_at'> & { id?: string }) | null
   >(null);
+  const [certShowOnQuality, setCertShowOnQuality] = useState<boolean>(true);
   const [galDraft, setGalDraft] = useState<(Omit<GalleryItem, 'id'> & { id?: string }) | null>(
     null
   );
+
+  const isCertInQuality = (certId: string) =>
+    siteSettings.quality_certificate_ids === undefined
+      ? true
+      : siteSettings.quality_certificate_ids.includes(certId);
+
+  const syncCertQualitySelection = async (certId: string, show: boolean) => {
+    const baseIds =
+      siteSettings.quality_certificate_ids ?? certificates.map((c) => c.id);
+    const nextIds = show
+      ? Array.from(new Set([...baseIds, certId]))
+      : baseIds.filter((id) => id !== certId);
+    return updateSiteSettings({
+      ...siteSettings,
+      quality_certificate_ids: nextIds,
+    });
+  };
 
   const handleUpload = async (
     file: File | undefined,
@@ -413,19 +434,23 @@ export const AdminContentTab: React.FC = () => {
       {/* CERTIFICATES */}
       {section === 'certificates' && (
         <div className="space-y-4">
-          <div className="flex justify-end">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-slate-600">
+              All documents appear on the <span className="font-semibold text-[#073B73]">Certificates</span> page. Check <span className="font-semibold text-[#073B73]">Show on Quality Assurance</span> to choose which ones also appear on the Quality Assurance page.
+            </p>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
                 setCertDraft({
                   title: '',
                   issuing_body: '',
                   status_label: 'Verified Document',
                   file_url: null,
                   notes: '',
-                })
-              }
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#073B73] rounded-md cursor-pointer"
+                });
+                setCertShowOnQuality(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#073B73] rounded-md cursor-pointer shrink-0 self-start"
             >
               <Plus className="w-4 h-4" />
               Add Certificate Slot
@@ -436,10 +461,27 @@ export const AdminContentTab: React.FC = () => {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                setFeedback(null);
                 const res = await upsertCertificate(certDraft);
                 if (res.ok) {
+                  if (res.id) {
+                    const syncRes = await syncCertQualitySelection(
+                      res.id,
+                      certShowOnQuality
+                    );
+                    if (!syncRes.ok) {
+                      setFeedback(
+                        syncRes.error ||
+                          'Certificate saved, but failed to update Quality Assurance selection.'
+                      );
+                      setCertDraft(null);
+                      return;
+                    }
+                  }
                   setCertDraft(null);
                   setFeedback('Certificate record updated.');
+                } else if (res.error) {
+                  setFeedback(res.error);
                 }
               }}
               className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"
@@ -515,6 +557,15 @@ export const AdminContentTab: React.FC = () => {
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
                 />
               </div>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#073B73] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={certShowOnQuality}
+                  onChange={(e) => setCertShowOnQuality(e.target.checked)}
+                  className="rounded border-slate-300 text-[#073B73]"
+                />
+                Show this document on Quality Assurance page
+              </label>
               <div className="flex gap-2">
                 <button
                   type="submit"
@@ -534,32 +585,85 @@ export const AdminContentTab: React.FC = () => {
           )}
 
           <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
-            {certificates.map((c) => (
-              <div key={c.id} className="p-4 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-bold text-[#102A43]">{c.title}</p>
-                  <p className="text-xs text-slate-500">
-                    {c.issuing_body} · {c.status_label}
-                  </p>
+            {certificates.map((c) => {
+              const inQuality = isCertInQuality(c.id);
+              const isBusy = togglingCertId === c.id;
+              return (
+                <div
+                  key={c.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div>
+                    <p className="text-sm font-bold text-[#102A43]">{c.title}</p>
+                    <p className="text-xs text-slate-500">
+                      {c.issuing_body} · {c.status_label}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <label
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer ${
+                        inQuality
+                          ? 'bg-[#DFF7FC]/70 border-[#16A6D8]/40 text-[#073B73]'
+                          : 'bg-slate-50 border-slate-200 text-slate-500'
+                      } ${isBusy ? 'opacity-60 pointer-events-none' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={inQuality}
+                        disabled={isBusy}
+                        onChange={async (e) => {
+                          setFeedback(null);
+                          setTogglingCertId(c.id);
+                          const res = await syncCertQualitySelection(
+                            c.id,
+                            e.target.checked
+                          );
+                          setTogglingCertId(null);
+                          setFeedback(
+                            res.ok
+                              ? 'Updated Quality Assurance document selection.'
+                              : res.error || 'Could not update selection.'
+                          );
+                        }}
+                        className="rounded border-slate-300 text-[#073B73]"
+                      />
+                      Show on Quality Assurance
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCertDraft(c);
+                        setCertShowOnQuality(isCertInQuality(c.id));
+                      }}
+                      className="px-2.5 py-1 text-xs font-medium text-[#073B73] hover:bg-slate-100 rounded cursor-pointer"
+                    >
+                      Edit / Upload
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await deleteCertificate(c.id);
+                        if (
+                          res.ok &&
+                          siteSettings.quality_certificate_ids !== undefined
+                        ) {
+                          await updateSiteSettings({
+                            ...siteSettings,
+                            quality_certificate_ids:
+                              siteSettings.quality_certificate_ids.filter(
+                                (id) => id !== c.id
+                              ),
+                          });
+                        }
+                      }}
+                      className="px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setCertDraft(c)}
-                    className="px-2.5 py-1 text-xs font-medium text-[#073B73] hover:bg-slate-100 rounded cursor-pointer"
-                  >
-                    Edit / Upload
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteCertificate(c.id)}
-                    className="px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 rounded cursor-pointer"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

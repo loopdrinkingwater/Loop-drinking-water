@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLoop } from '../context/LoopContext';
 
 interface BrandMarkProps {
@@ -8,13 +8,24 @@ interface BrandMarkProps {
 export const BrandMark: React.FC<BrandMarkProps> = ({ inverted = false }) => {
   const { siteSettings } = useLoop();
 
-  if (siteSettings.logo_url) {
+  const logoSrc = inverted
+    ? siteSettings.footer_logo_url?.trim() || siteSettings.logo_url?.trim() || ''
+    : siteSettings.logo_url?.trim() || '';
+
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [logoSrc]);
+
+  if (logoSrc && !imgError) {
     return (
       <img
-        src={siteSettings.logo_url}
-        alt={siteSettings.brand_name}
+        src={logoSrc}
+        alt={siteSettings.brand_name || 'LOOP'}
         referrerPolicy="no-referrer"
-        className="h-8 w-auto object-contain"
+        onError={() => setImgError(true)}
+        className="h-[52px] sm:h-[60px] w-auto max-w-[220px] object-contain"
       />
     );
   }

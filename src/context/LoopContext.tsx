@@ -21,7 +21,12 @@ import {
   SEED_SETTINGS,
 } from '../data/seedData';
 
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  isJwtExpiredError,
+  isSupabaseConfigured,
+  supabase,
+  supabasePublic,
+} from '../lib/supabase';
 
 import type {
   BulkInquiry,
@@ -31,6 +36,7 @@ import type {
   CustomLabelRequest,
   FaqItem,
   GalleryItem,
+  NewsletterSubscriber,
   NewsArticle,
   OrderItem,
   OrderRecord,
@@ -52,7 +58,7 @@ interface DemoStore {
   gallery: GalleryItem[];
   certificates: CertificateItem[];
   siteSettings: SiteSettings;
-  newsletterSubscribers: string[];
+  newsletterSubscribers: NewsletterSubscriber[];
 }
 
 function getDefaultDemoStore(): DemoStore {
@@ -95,7 +101,17 @@ function loadDemoStore(): DemoStore {
       siteSettings: parsed.siteSettings
         ? { ...defaults.siteSettings, ...parsed.siteSettings }
         : defaults.siteSettings,
-      newsletterSubscribers: parsed.newsletterSubscribers ?? [],
+      newsletterSubscribers: Array.isArray(parsed.newsletterSubscribers)
+        ? parsed.newsletterSubscribers.map((item, idx) =>
+            typeof item === 'string'
+              ? {
+                  id: `sub-legacy-${idx}`,
+                  email: item,
+                  created_at: new Date().toISOString(),
+                }
+              : item
+          )
+        : [],
     };
   } catch {
     return getDefaultDemoStore();
@@ -175,7 +191,7 @@ interface LoopContextValue {
   gallery: GalleryItem[];
   certificates: CertificateItem[];
   siteSettings: SiteSettings;
-  newsletterSubscribers: string[];
+  newsletterSubscribers: NewsletterSubscriber[];
   isAdminAuthenticated: boolean;
   adminEmail: string | null;
   orderDrawerOpen: boolean;
@@ -217,7 +233,7 @@ interface LoopContextValue {
   deleteGalleryItem: (id: string) => Promise<{ ok: boolean; error?: string }>;
   upsertCertificate: (
     cert: Omit<CertificateItem, 'id' | 'updated_at'> & { id?: string }
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; id?: string; error?: string }>;
   deleteCertificate: (id: string) => Promise<{ ok: boolean; error?: string }>;
   updateSiteSettings: (next: SiteSettings) => Promise<{ ok: boolean; error?: string }>;
   uploadAdminMedia: (file: File, folder: string) => Promise<{ ok: boolean; url?: string; error?: string }>;
@@ -280,27 +296,60 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // PUBLIC DATA: Always use Supabase data when Supabase is configured.
   // Do not fall back to seed/demo products if the database returns empty data.
   const fetchPublicSupabaseData = useCallback(async () => {
-    if (!supabase) return;
+    const primaryClient = supabase ?? supabasePublic;
+    if (!primaryClient) return;
 
     setIsLoading(true);
 
+    const runQueries = (client: NonNullable<typeof supabase>) =>
+      Promise.all([
+        client.from('products').select('*').order('sort_order', { ascending: true }),
+        client.from('news').select('*').order('published_at', { ascending: false }),
+        client.from('faqs').select('*').order('sort_order', { ascending: true }),
+        client.from('gallery').select('*').order('sort_order', { ascending: true }),
+        client.from('certificates').select('*').order('updated_at', { ascending: false }),
+        client.from('site_settings').select('*').eq('key', 'default').maybeSingle(),
+      ]);
+
     try {
-      const [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
-        await Promise.all([
-          supabase.from('products').select('*').order('sort_order', { ascending: true }),
-          supabase.from('news').select('*').order('published_at', { ascending: false }),
-          supabase.from('faqs').select('*').order('sort_order', { ascending: true }),
-          supabase.from('gallery').select('*').order('sort_order', { ascending: true }),
-          supabase.from('certificates').select('*').order('updated_at', { ascending: false }),
-          supabase.from('site_settings').select('*').eq('key', 'default').maybeSingle(),
-        ]);
+      let [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
+        await runQueries(primaryClient);
+
+      const hasExpiredJwt = [prodRes, newsRes, faqRes, galRes, certRes, setRes].some(
+        (res) => isJwtExpiredError(res.error)
+      );
+
+      if (hasExpiredJwt && supabase) {
+        const { data: refData, error: refErr } = await supabase.auth.refreshSession();
+        if (!refErr && refData.session) {
+          [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
+            await runQueries(supabase);
+        } else {
+          await supabase.auth.signOut({ scope: 'local' });
+          setIsAdminAuthenticated(false);
+          setAdminEmail(null);
+          if (supabasePublic) {
+            [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
+              await runQueries(supabasePublic);
+          }
+        }
+      }
 
       if (prodRes.error) console.error('Products loading error:', prodRes.error);
       if (newsRes.error) console.error('News loading error:', newsRes.error);
       if (faqRes.error) console.error('FAQs loading error:', faqRes.error);
       if (galRes.error) console.error('Gallery loading error:', galRes.error);
       if (certRes.error) console.error('Certificates loading error:', certRes.error);
-      if (setRes.error) console.error('Settings loading error:', setRes.error);
+      if (setRes.error) {
+        if (setRes.error.code === '42501') {
+          console.warn(
+            'Supabase site_settings SELECT permission missing for current role. Run GRANT SELECT ON public.site_settings TO anon, authenticated; in Supabase SQL Editor:',
+            setRes.error.message
+          );
+        } else {
+          console.error('Settings loading error:', setRes.error);
+        }
+      }
 
       setStore((prev) => ({
         ...prev,
@@ -322,16 +371,39 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // ADMIN DATA
   const fetchAdminSupabaseData = useCallback(async () => {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
 
-    const [ordRes, lblRes, blkRes, msgRes, custRes, subRes] = await Promise.all([
-      supabase.from('orders').select('*').order('created_at', { ascending: false }),
-      supabase.from('custom_label_requests').select('*').order('created_at', { ascending: false }),
-      supabase.from('bulk_inquiries').select('*').order('created_at', { ascending: false }),
-      supabase.from('contact_messages').select('*').order('created_at', { ascending: false }),
-      supabase.from('customers').select('*').order('created_at', { ascending: false }),
-      supabase.from('newsletter_subscribers').select('email'),
-    ]);
+    const runAdminQueries = () =>
+      Promise.all([
+        client.from('orders').select('*').order('created_at', { ascending: false }),
+        client.from('custom_label_requests').select('*').order('created_at', { ascending: false }),
+        client.from('bulk_inquiries').select('*').order('created_at', { ascending: false }),
+        client.from('contact_messages').select('*').order('created_at', { ascending: false }),
+        client.from('customers').select('*').order('created_at', { ascending: false }),
+        client
+          .from('newsletter_subscribers')
+          .select('id, email, created_at')
+          .order('created_at', { ascending: false }),
+      ]);
+
+    let [ordRes, lblRes, blkRes, msgRes, custRes, subRes] = await runAdminQueries();
+
+    const hasExpiredJwt = [ordRes, lblRes, blkRes, msgRes, custRes, subRes].some((res) =>
+      isJwtExpiredError(res.error)
+    );
+
+    if (hasExpiredJwt) {
+      const { data: refData, error: refErr } = await client.auth.refreshSession();
+      if (!refErr && refData.session) {
+        [ordRes, lblRes, blkRes, msgRes, custRes, subRes] = await runAdminQueries();
+      } else {
+        await client.auth.signOut({ scope: 'local' });
+        setIsAdminAuthenticated(false);
+        setAdminEmail(null);
+        return;
+      }
+    }
 
     if (ordRes.error) console.error('Orders loading error:', ordRes.error);
     if (lblRes.error) console.error('Custom label requests loading error:', lblRes.error);
@@ -347,11 +419,42 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       bulkInquiries: (blkRes.data as BulkInquiry[]) || [],
       contactMessages: (msgRes.data as ContactMessage[]) || [],
       customers: (custRes.data as CustomerRecord[]) || [],
-      newsletterSubscribers: subRes.data
-        ? subRes.data.map((r: { email: string }) => r.email)
-        : [],
+      newsletterSubscribers: (subRes.data as NewsletterSubscriber[]) || [],
     }));
   }, []);
+
+  const runAdminMutation = useCallback(
+    async <T extends { error: { code?: string | null; message?: string | null } | null }>(
+      action: (client: NonNullable<typeof supabase>) => Promise<T>
+    ): Promise<T> => {
+      const client = supabase;
+      if (!client) {
+        throw new Error('Supabase client is not configured');
+      }
+
+      const first = await action(client);
+      if (!isJwtExpiredError(first.error)) {
+        return first;
+      }
+
+      const { data: refData, error: refErr } = await client.auth.refreshSession();
+      if (!refErr && refData.session) {
+        return action(client);
+      }
+
+      await client.auth.signOut({ scope: 'local' });
+      setIsAdminAuthenticated(false);
+      setAdminEmail(null);
+      return {
+        ...first,
+        error: {
+          code: 'PGRST301',
+          message: 'Your admin session expired. Please sign in again.',
+        },
+      };
+    },
+    []
+  );
 
   // INITIAL LOAD AND AUTH SESSION CHECK
   useEffect(() => {
@@ -362,37 +465,56 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
-    fetchPublicSupabaseData();
-
     let mounted = true;
 
-    client.auth.getSession().then(async ({ data, error }) => {
-      if (error) {
-        console.error('Session loading error:', error);
-        return;
+    const initAuthAndPublic = async () => {
+      try {
+        const { data, error } = await client.auth.getSession();
+
+        if (error) {
+          await client.auth.signOut({ scope: 'local' });
+        } else if (data.session) {
+          const expiresAtMs = (data.session.expires_at ?? 0) * 1000;
+          let activeUser = data.session.user;
+
+          if (expiresAtMs && expiresAtMs <= Date.now() + 30_000) {
+            const { data: refData, error: refErr } = await client.auth.refreshSession();
+            if (refErr || !refData.session?.user) {
+              await client.auth.signOut({ scope: 'local' });
+              activeUser = undefined as unknown as typeof activeUser;
+            } else {
+              activeUser = refData.session.user;
+            }
+          }
+
+          if (activeUser && mounted) {
+            const { data: profile, error: profileError } = await client
+              .from('admin_profiles')
+              .select('email')
+              .eq('id', activeUser.id)
+              .maybeSingle();
+
+            if (profileError && isJwtExpiredError(profileError)) {
+              await client.auth.signOut({ scope: 'local' });
+            } else if (profileError) {
+              console.error('Admin profile loading error:', profileError);
+            } else if (profile && mounted) {
+              setIsAdminAuthenticated(true);
+              setAdminEmail(profile.email);
+              await fetchAdminSupabaseData();
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Session initialization error:', err);
       }
 
-      const user = data.session?.user;
-
-      if (!user || !mounted) return;
-
-      const { data: profile, error: profileError } = await client
-        .from('admin_profiles')
-        .select('email')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      if (profileError) {
-        console.error('Admin profile loading error:', profileError);
-        return;
+      if (mounted) {
+        await fetchPublicSupabaseData();
       }
+    };
 
-      if (profile && mounted) {
-        setIsAdminAuthenticated(true);
-        setAdminEmail(profile.email);
-        await fetchAdminSupabaseData();
-      }
-    });
+    initAuthAndPublic();
 
     const { data: authListener } = client.auth.onAuthStateChange(
       async (_event, session) => {
@@ -409,7 +531,13 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .maybeSingle();
 
         if (error) {
-          console.error('Admin profile authentication error:', error);
+          if (isJwtExpiredError(error)) {
+            await client.auth.signOut({ scope: 'local' });
+            setIsAdminAuthenticated(false);
+            setAdminEmail(null);
+          } else {
+            console.error('Admin profile authentication error:', error);
+          }
           return;
         }
 
@@ -541,8 +669,10 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const now = new Date().toISOString();
 
-      if (supabase) {
-        const { error } = await supabase.from('orders').insert({
+      const publicClient = supabasePublic ?? supabase;
+
+      if (publicClient) {
+        const { error } = await publicClient.from('orders').insert({
           reference_code: refCode,
           customer_name: input.customer_name,
           company_name: input.company_name || null,
@@ -633,11 +763,13 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let designUrl: string | undefined;
       let designName: string | undefined;
 
-      if (supabase) {
+      const publicClient = supabasePublic ?? supabase;
+
+      if (publicClient) {
         if (input.logoFile) {
           const safeName = `${refCode}-logo-${Date.now()}-${input.logoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 
-          const { data: upData, error: upErr } = await supabase.storage
+          const { data: upData, error: upErr } = await publicClient.storage
             .from('custom-labels')
             .upload(safeName, input.logoFile, { upsert: false });
 
@@ -656,7 +788,7 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (input.designFile) {
           const safeName = `${refCode}-design-${Date.now()}-${input.designFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 
-          const { data: upData, error: upErr } = await supabase.storage
+          const { data: upData, error: upErr } = await publicClient.storage
             .from('custom-labels')
             .upload(safeName, input.designFile, { upsert: false });
 
@@ -672,7 +804,7 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           designName = input.designFile.name;
         }
 
-        const { error } = await supabase.from('custom_label_requests').insert({
+        const { error } = await publicClient.from('custom_label_requests').insert({
           reference_code: refCode,
           customer_name: input.customer_name,
           business_name: input.business_name,
@@ -757,8 +889,10 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const refCode = createRefCode('BLK');
       const now = new Date().toISOString();
 
-      if (supabase) {
-        const { error } = await supabase.from('bulk_inquiries').insert({
+      const publicClient = supabasePublic ?? supabase;
+
+      if (publicClient) {
+        const { error } = await publicClient.from('bulk_inquiries').insert({
           reference_code: refCode,
           contact_name: input.contact_name,
           organization_name: input.organization_name,
@@ -816,8 +950,10 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (input: ContactFormInput): Promise<SubmissionResult> => {
       const now = new Date().toISOString();
 
-      if (supabase) {
-        const { error } = await supabase.from('contact_messages').insert({
+      const publicClient = supabasePublic ?? supabase;
+
+      if (publicClient) {
+        const { error } = await publicClient.from('contact_messages').insert({
           name: input.name,
           company: input.company || null,
           email: input.email,
@@ -863,28 +999,50 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // NEWSLETTER
   const subscribeNewsletter = useCallback(
     async (email: string) => {
-      if (supabase) {
-        const { error } = await supabase
+      const cleanEmail = email.trim().toLowerCase();
+      const publicClient = supabasePublic ?? supabase;
+
+      if (publicClient) {
+        const { error } = await publicClient
           .from('newsletter_subscribers')
-          .insert({ email });
+          .insert({ email: cleanEmail });
 
         if (error) {
+          if (error.code === '23505') {
+            return {
+              ok: false,
+              isDemo: false,
+              error: 'This email is already subscribed.',
+            };
+          }
           return { ok: false, isDemo: false, error: error.message };
+        }
+
+        if (isAdminAuthenticated) {
+          await fetchAdminSupabaseData();
         }
 
         return { ok: true, isDemo: false };
       }
 
-      persistDemoStore((prev) => ({
-        ...prev,
-        newsletterSubscribers: prev.newsletterSubscribers.includes(email)
-          ? prev.newsletterSubscribers
-          : [email, ...prev.newsletterSubscribers],
-      }));
+      const now = new Date().toISOString();
+      persistDemoStore((prev) => {
+        const exists = prev.newsletterSubscribers.some(
+          (s) => s.email.toLowerCase() === cleanEmail
+        );
+        if (exists) return prev;
+        return {
+          ...prev,
+          newsletterSubscribers: [
+            { id: `sub-${Date.now()}`, email: cleanEmail, created_at: now },
+            ...prev.newsletterSubscribers,
+          ],
+        };
+      });
 
       return { ok: true, isDemo: true };
     },
-    [persistDemoStore]
+    [fetchAdminSupabaseData, isAdminAuthenticated, persistDemoStore]
   );
 
   // PRODUCTS
@@ -896,9 +1054,11 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updated_at: new Date().toISOString(),
         };
 
-        const { error } = product.id
-          ? await supabase.from('products').update(payload).eq('id', product.id)
-          : await supabase.from('products').insert(payload);
+        const { error } = await runAdminMutation(async (client) =>
+          product.id
+            ? await client.from('products').update(payload).eq('id', product.id)
+            : await client.from('products').insert(payload)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -930,13 +1090,15 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   const deleteProduct = useCallback(
     async (id: string) => {
       if (supabase) {
-        const { error } = await supabase.from('products').delete().eq('id', id);
+        const { error } = await runAdminMutation(async (client) =>
+          await client.from('products').delete().eq('id', id)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -952,7 +1114,7 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // ORDER UPDATE
@@ -962,10 +1124,12 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       patch: Partial<Pick<OrderRecord, 'status' | 'delivery_status' | 'internal_notes'>>
     ) => {
       if (supabase) {
-        const { error } = await supabase
-          .from('orders')
-          .update({ ...patch, updated_at: new Date().toISOString() })
-          .eq('id', id);
+        const { error } = await runAdminMutation(async (client) =>
+          await client
+            .from('orders')
+            .update({ ...patch, updated_at: new Date().toISOString() })
+            .eq('id', id)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -985,7 +1149,7 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchAdminSupabaseData, persistDemoStore]
+    [fetchAdminSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // CUSTOM LABEL UPDATE
@@ -995,10 +1159,12 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       patch: Partial<Pick<CustomLabelRequest, 'status' | 'internal_notes'>>
     ) => {
       if (supabase) {
-        const { error } = await supabase
-          .from('custom_label_requests')
-          .update({ ...patch, updated_at: new Date().toISOString() })
-          .eq('id', id);
+        const { error } = await runAdminMutation(async (client) =>
+          await client
+            .from('custom_label_requests')
+            .update({ ...patch, updated_at: new Date().toISOString() })
+            .eq('id', id)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1018,7 +1184,7 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchAdminSupabaseData, persistDemoStore]
+    [fetchAdminSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // BULK INQUIRY UPDATE
@@ -1028,10 +1194,12 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       patch: Partial<Pick<BulkInquiry, 'status' | 'internal_notes'>>
     ) => {
       if (supabase) {
-        const { error } = await supabase
-          .from('bulk_inquiries')
-          .update({ ...patch, updated_at: new Date().toISOString() })
-          .eq('id', id);
+        const { error } = await runAdminMutation(async (client) =>
+          await client
+            .from('bulk_inquiries')
+            .update({ ...patch, updated_at: new Date().toISOString() })
+            .eq('id', id)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1051,17 +1219,19 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchAdminSupabaseData, persistDemoStore]
+    [fetchAdminSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // CONTACT MESSAGE UPDATE
   const updateContactMessage = useCallback(
     async (id: string, status: ContactMessage['status']) => {
       if (supabase) {
-        const { error } = await supabase
-          .from('contact_messages')
-          .update({ status })
-          .eq('id', id);
+        const { error } = await runAdminMutation(async (client) =>
+          await client
+            .from('contact_messages')
+            .update({ status })
+            .eq('id', id)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1079,16 +1249,18 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchAdminSupabaseData, persistDemoStore]
+    [fetchAdminSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // NEWS
   const upsertNews = useCallback(
     async (article: Omit<NewsArticle, 'id'> & { id?: string }) => {
       if (supabase) {
-        const { error } = article.id
-          ? await supabase.from('news').update(article).eq('id', article.id)
-          : await supabase.from('news').insert(article);
+        const { error } = await runAdminMutation(async (client) =>
+          article.id
+            ? await client.from('news').update(article).eq('id', article.id)
+            : await client.from('news').insert(article)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1117,13 +1289,15 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   const deleteNews = useCallback(
     async (id: string) => {
       if (supabase) {
-        const { error } = await supabase.from('news').delete().eq('id', id);
+        const { error } = await runAdminMutation(async (client) =>
+          await client.from('news').delete().eq('id', id)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1139,16 +1313,18 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // FAQ
   const upsertFaq = useCallback(
     async (faq: Omit<FaqItem, 'id'> & { id?: string }) => {
       if (supabase) {
-        const { error } = faq.id
-          ? await supabase.from('faqs').update(faq).eq('id', faq.id)
-          : await supabase.from('faqs').insert(faq);
+        const { error } = await runAdminMutation(async (client) =>
+          faq.id
+            ? await client.from('faqs').update(faq).eq('id', faq.id)
+            : await client.from('faqs').insert(faq)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1175,13 +1351,15 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   const deleteFaq = useCallback(
     async (id: string) => {
       if (supabase) {
-        const { error } = await supabase.from('faqs').delete().eq('id', id);
+        const { error } = await runAdminMutation(async (client) =>
+          await client.from('faqs').delete().eq('id', id)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1197,16 +1375,18 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // GALLERY
   const upsertGalleryItem = useCallback(
     async (item: Omit<GalleryItem, 'id'> & { id?: string }) => {
       if (supabase) {
-        const { error } = item.id
-          ? await supabase.from('gallery').update(item).eq('id', item.id)
-          : await supabase.from('gallery').insert(item);
+        const { error } = await runAdminMutation(async (client) =>
+          item.id
+            ? await client.from('gallery').update(item).eq('id', item.id)
+            : await client.from('gallery').insert(item)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1233,13 +1413,15 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   const deleteGalleryItem = useCallback(
     async (id: string) => {
       if (supabase) {
-        const { error } = await supabase.from('gallery').delete().eq('id', id);
+        const { error } = await runAdminMutation(async (client) =>
+          await client.from('gallery').delete().eq('id', id)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1255,7 +1437,7 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // CERTIFICATES
@@ -1269,16 +1451,29 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updated_at: new Date().toISOString(),
         };
 
-        const { error } = cert.id
-          ? await supabase.from('certificates').update(payload).eq('id', cert.id)
-          : await supabase.from('certificates').insert(payload);
+        if (cert.id) {
+          const { error } = await runAdminMutation(async (client) =>
+            await client.from('certificates').update(payload).eq('id', cert.id!)
+          );
+
+          if (error) return { ok: false, error: error.message };
+
+          await fetchPublicSupabaseData();
+          return { ok: true, id: cert.id };
+        }
+
+        const { data, error } = await runAdminMutation(async (client) =>
+          await client.from('certificates').insert(payload).select('id').single()
+        );
 
         if (error) return { ok: false, error: error.message };
 
         await fetchPublicSupabaseData();
 
-        return { ok: true };
+        return { ok: true, id: (data as { id?: string } | null)?.id };
       }
+
+      const targetId = cert.id || `cert-${Date.now()}`;
 
       persistDemoStore((prev) => {
         if (cert.id) {
@@ -1295,24 +1490,26 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return {
           ...prev,
           certificates: [
-            { ...cert, id: `cert-${Date.now()}`, updated_at },
+            { ...cert, id: targetId, updated_at },
             ...prev.certificates,
           ],
         };
       });
 
-      return { ok: true };
+      return { ok: true, id: targetId };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   const deleteCertificate = useCallback(
     async (id: string) => {
       if (supabase) {
-        const { error } = await supabase
-          .from('certificates')
-          .delete()
-          .eq('id', id);
+        const { error } = await runAdminMutation(async (client) =>
+          await client
+            .from('certificates')
+            .delete()
+            .eq('id', id)
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1328,18 +1525,20 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // SITE SETTINGS
   const updateSiteSettings = useCallback(
     async (next: SiteSettings) => {
       if (supabase) {
-        const { error } = await supabase.from('site_settings').upsert({
-          key: 'default',
-          data: next,
-          updated_at: new Date().toISOString(),
-        });
+        const { error } = await runAdminMutation(async (client) =>
+          await client.from('site_settings').upsert({
+            key: 'default',
+            data: next,
+            updated_at: new Date().toISOString(),
+          })
+        );
 
         if (error) return { ok: false, error: error.message };
 
@@ -1355,7 +1554,7 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { ok: true };
     },
-    [fetchPublicSupabaseData, persistDemoStore]
+    [fetchPublicSupabaseData, persistDemoStore, runAdminMutation]
   );
 
   // MEDIA UPLOAD
@@ -1363,9 +1562,11 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (supabase) {
       const safeName = `${folder}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 
-      const { error } = await supabase.storage
-        .from('loop-media')
-        .upload(safeName, file, { upsert: true });
+      const { error } = await runAdminMutation(async (client) =>
+        await client.storage
+          .from('loop-media')
+          .upload(safeName, file, { upsert: true })
+      );
 
       if (error) {
         return { ok: false, error: error.message };
@@ -1388,7 +1589,7 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const dataUrl = await fileToSafeDataUrl(file);
 
     return { ok: true, url: dataUrl };
-  }, []);
+  }, [runAdminMutation]);
 
   // PRIVATE CUSTOM LABEL FILE URL
   const getSignedCustomLabelUrl = useCallback(async (pathOrUrl: string) => {

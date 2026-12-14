@@ -7,7 +7,10 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  Mail,
+  MessageSquare,
   Package,
+  RefreshCw,
   Settings,
   ShoppingCart,
   Tag,
@@ -21,6 +24,7 @@ import { AdminOrdersTab } from './AdminOrdersTab';
 import { AdminCustomLabelsTab } from './AdminCustomLabelsTab';
 import { AdminBulkMessagesTab } from './AdminBulkMessagesTab';
 import { AdminCustomersTab } from './AdminCustomersTab';
+import { AdminSubscribersTab } from './AdminSubscribersTab';
 import { AdminContentTab } from './AdminContentTab';
 import { AdminSettingsTab } from './AdminSettingsTab';
 
@@ -29,16 +33,32 @@ const TABS = [
   { id: 'products', label: 'Products', icon: Package },
   { id: 'orders', label: 'Orders', icon: ShoppingCart },
   { id: 'custom_labels', label: 'Custom Labels', icon: Tag },
-  { id: 'bulk_messages', label: 'Bulk & Messages', icon: Inbox },
+  { id: 'bulk_inquiries', label: 'Bulk Inquiries', icon: Inbox },
+  { id: 'contact_messages', label: 'Contact Messages', icon: MessageSquare },
   { id: 'customers', label: 'Customers', icon: Users },
+  { id: 'subscribers', label: 'Subscribers', icon: Mail },
   { id: 'content', label: 'Content & Media', icon: FileText },
   { id: 'settings', label: 'Website Settings', icon: Settings },
 ] as const;
 
 export const AdminDashboardPage: React.FC = () => {
-  const { isDemoMode, isAdminAuthenticated, adminEmail, loginAdmin, logoutAdmin } = useLoop();
+  const {
+    isDemoMode,
+    isAdminAuthenticated,
+    adminEmail,
+    loginAdmin,
+    logoutAdmin,
+    refreshData,
+    orders,
+    customLabelRequests,
+    bulkInquiries,
+    contactMessages,
+    newsletterSubscribers,
+  } = useLoop();
 
   const [activeTab, setActiveTab] = useState<string>('overview');
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -53,6 +73,12 @@ export const AdminDashboardPage: React.FC = () => {
     if (!res.ok) {
       setAuthError(res.error || 'Authentication failed.');
     }
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await refreshData();
+    setRefreshing(false);
   };
 
   if (!isAdminAuthenticated) {
@@ -147,6 +173,14 @@ export const AdminDashboardPage: React.FC = () => {
     );
   }
 
+  const badgeCounts: Partial<Record<(typeof TABS)[number]['id'], number>> = {
+    orders: orders.filter((o) => o.status === 'new').length,
+    custom_labels: customLabelRequests.filter((r) => r.status === 'new').length,
+    bulk_inquiries: bulkInquiries.filter((b) => b.status === 'new').length,
+    contact_messages: contactMessages.filter((m) => m.status === 'unread').length,
+    subscribers: newsletterSubscribers.length,
+  };
+
   const currentTabLabel = TABS.find((t) => t.id === activeTab)?.label || 'Overview';
 
   return (
@@ -169,19 +203,38 @@ export const AdminDashboardPage: React.FC = () => {
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
+            const count = badgeCounts[tab.id] || 0;
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2.5 px-3 py-2 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                onClick={() => {
+                  if (tab.id !== 'contact_messages') {
+                    setSelectedContactId(null);
+                  }
+                  setActiveTab(tab.id);
+                }}
+                className={`flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   active
                     ? 'bg-[#073B73] text-white'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-[#073B73]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{tab.label}</span>
+                <span className="flex items-center gap-2.5">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{tab.label}</span>
+                </span>
+                {count > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full tabular-nums ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#DFF7FC] text-[#073B73]'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -213,27 +266,55 @@ export const AdminDashboardPage: React.FC = () => {
             <span className="mx-2">/</span>
             <span className="font-semibold text-[#073B73]">{currentTabLabel}</span>
           </div>
-          <div className="flex items-center gap-4 lg:hidden">
-            <Link to="/" className="text-xs font-semibold text-[#073B73]">
-              Public Site
-            </Link>
-            <button
-              type="button"
-              onClick={logoutAdmin}
-              className="text-xs font-semibold text-red-700 cursor-pointer"
-            >
-              Sign Out
-            </button>
+          <div className="flex items-center gap-3">
+            {!isDemoMode && (
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#073B73] border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Refresh</span>
+              </button>
+            )}
+            <div className="flex items-center gap-4 lg:hidden">
+              <Link to="/" className="text-xs font-semibold text-[#073B73]">
+                Public Site
+              </Link>
+              <button
+                type="button"
+                onClick={logoutAdmin}
+                className="text-xs font-semibold text-red-700 cursor-pointer"
+              >
+                Sign Out
+              </button>
+            </div>
           </div>
         </header>
 
         <main className="p-6 lg:p-8 flex-1">
-          {activeTab === 'overview' && <AdminOverviewTab onNavigateTab={setActiveTab} />}
+          {activeTab === 'overview' && (
+            <AdminOverviewTab
+              onNavigateTab={(tab) => {
+                setSelectedContactId(null);
+                setActiveTab(tab);
+              }}
+              onOpenContactMessage={(msgId) => {
+                setSelectedContactId(msgId);
+                setActiveTab('contact_messages');
+              }}
+            />
+          )}
           {activeTab === 'products' && <AdminProductsTab />}
           {activeTab === 'orders' && <AdminOrdersTab />}
           {activeTab === 'custom_labels' && <AdminCustomLabelsTab />}
-          {activeTab === 'bulk_messages' && <AdminBulkMessagesTab />}
+          {activeTab === 'bulk_inquiries' && <AdminBulkMessagesTab mode="bulk" />}
+          {activeTab === 'contact_messages' && (
+            <AdminBulkMessagesTab mode="messages" initialMessageId={selectedContactId} />
+          )}
           {activeTab === 'customers' && <AdminCustomersTab />}
+          {activeTab === 'subscribers' && <AdminSubscribersTab />}
           {activeTab === 'content' && <AdminContentTab />}
           {activeTab === 'settings' && <AdminSettingsTab />}
         </main>
