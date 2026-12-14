@@ -3,9 +3,14 @@ import { Link } from 'react-router-dom';
 import { Mail, MapPin, Phone } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { useLoop } from '../context/LoopContext';
+import { resolveOfficeMapLinks } from '../utils/mapLinks';
 
 export const Footer: React.FC = () => {
   const { siteSettings, isDemoMode } = useLoop();
+  const officeMap = resolveOfficeMapLinks(
+    siteSettings.map_embed_url,
+    siteSettings.office_address
+  );
 
   return (
     <footer className="bg-[#102A43] text-slate-200 border-t border-slate-800">
@@ -124,7 +129,18 @@ export const Footer: React.FC = () => {
               </li>
               <li className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-[#16A6D8] shrink-0 mt-0.5" />
-                <span>{siteSettings.office_address}</span>
+                {officeMap.externalUrl ? (
+                  <a
+                    href={officeMap.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white transition-colors"
+                  >
+                    {siteSettings.office_address}
+                  </a>
+                ) : (
+                  <span>{siteSettings.office_address}</span>
+                )}
               </li>
             </ul>
 

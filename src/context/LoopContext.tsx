@@ -1681,11 +1681,17 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const uploadAdminMedia = useCallback(async (file: File, folder: string) => {
     if (supabase) {
       const safeName = `${folder}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const inferredContentType =
+        file.type ||
+        (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : undefined);
 
       const { error } = await runAdminMutation(async (client) =>
         await client.storage
           .from('loop-media')
-          .upload(safeName, file, { upsert: true })
+          .upload(safeName, file, {
+            upsert: true,
+            ...(inferredContentType ? { contentType: inferredContentType } : {}),
+          })
       );
 
       if (error) {

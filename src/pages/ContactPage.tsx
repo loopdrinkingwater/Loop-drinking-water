@@ -1,9 +1,14 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { useLoop } from '../context/LoopContext';
+import { resolveOfficeMapLinks } from '../utils/mapLinks';
 
 export const ContactPage: React.FC = () => {
   const { siteSettings, submitContactMessage } = useLoop();
+  const officeMap = resolveOfficeMapLinks(
+    siteSettings.map_embed_url,
+    siteSettings.office_address
+  );
   const inquiryOptions =
     siteSettings.contact_inquiry_options.length > 0
       ? siteSettings.contact_inquiry_options
@@ -96,6 +101,17 @@ export const ContactPage: React.FC = () => {
                   <div>
                     <p className="text-xs font-medium text-slate-500">Office Address</p>
                     <p className="text-slate-700">{siteSettings.office_address}</p>
+                    {officeMap.externalUrl && (
+                      <a
+                        href={officeMap.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#16A6D8] hover:text-[#073B73] mt-1"
+                      >
+                        View on Google Maps
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
                 </div>
               </div>
@@ -112,23 +128,51 @@ export const ContactPage: React.FC = () => {
             </div>
 
             <div className="p-6 rounded-xl border border-slate-200 bg-slate-50">
-              <h3 className="text-sm font-bold text-[#073B73] mb-2">
-                Office Location &amp; Map
-              </h3>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <h3 className="text-sm font-bold text-[#073B73]">
+                  Office Location &amp; Map
+                </h3>
+                {officeMap.externalUrl && (
+                  <a
+                    href={officeMap.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#073B73] hover:text-[#16A6D8]"
+                  >
+                    Open Map
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </div>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {siteSettings.map_embed_note}
               </p>
-              {siteSettings.map_embed_url &&
-              siteSettings.map_embed_url.startsWith('https://') ? (
+              {officeMap.embedUrl ? (
                 <div className="mt-4 h-52 rounded-lg overflow-hidden border border-slate-200 bg-white">
                   <iframe
-                    src={siteSettings.map_embed_url}
+                    src={officeMap.embedUrl}
                     title="LOOP Drinking Water Office Location"
                     className="w-full h-full border-0"
                     loading="lazy"
                     referrerPolicy="no-referrer-when-downgrade"
+                    allowFullScreen
                   />
                 </div>
+              ) : officeMap.externalUrl ? (
+                <a
+                  href={officeMap.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-4 h-40 rounded-lg border border-slate-200 bg-white hover:border-[#16A6D8] transition-colors flex flex-col items-center justify-center text-center p-4 group"
+                >
+                  <MapPin className="w-6 h-6 text-[#16A6D8] mb-2 group-hover:scale-110 transition-transform" />
+                  <p className="text-xs font-semibold text-[#073B73]">
+                    Open Office Location in Google Maps
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Click to view directions and exact pin
+                  </p>
+                </a>
               ) : (
                 <div className="mt-4 h-40 rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-center p-4">
                   <MapPin className="w-6 h-6 text-[#16A6D8] mb-2" />
@@ -136,6 +180,18 @@ export const ContactPage: React.FC = () => {
                     Dhaka Office Location — Editable in Admin Settings
                   </p>
                 </div>
+              )}
+              {officeMap.externalUrl && (
+                <a
+                  href={officeMap.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#073B73] bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-[#16A6D8]" />
+                  Open in Google Maps
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
               )}
             </div>
           </div>

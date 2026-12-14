@@ -1,10 +1,16 @@
-import React from 'react';
-import { FileText, ShieldCheck, CheckCircle2, Clock } from 'lucide-react';
+import React, { useState } from 'react';
+import { FileText, ShieldCheck, CheckCircle2, Clock, Eye } from 'lucide-react';
 import { useLoop } from '../context/LoopContext';
 import { SafeImage } from '../components/SafeImage';
+import type { CertificateItem } from '../types/loop';
+import {
+  DocumentViewerModal,
+  formatDocumentDate,
+} from '../components/DocumentViewerModal';
 
 export const QualityPage: React.FC = () => {
   const { certificates, siteSettings } = useLoop();
+  const [activeCert, setActiveCert] = useState<CertificateItem | null>(null);
 
   const qualityCertificates =
     siteSettings.quality_certificate_ids !== undefined
@@ -109,21 +115,31 @@ export const QualityPage: React.FC = () => {
                       </p>
                     </div>
 
-                    <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+                    <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
                       <span className="text-xs text-slate-400 font-mono">
-                        Updated {cert.updated_at}
+                        Updated {formatDocumentDate(cert.updated_at)}
                       </span>
                       {cert.file_url ? (
-                        <a
-                          href={cert.file_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          download
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#073B73] hover:bg-[#0a4c94] rounded"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                          Download
-                        </a>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setActiveCert(cert)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#073B73] bg-[#DFF7FC] hover:bg-[#c8eff8] rounded cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            View
+                          </button>
+                          <a
+                            href={cert.file_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            download
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#073B73] hover:bg-[#0a4c94] rounded"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            Download
+                          </a>
+                        </div>
                       ) : (
                         <span className="text-xs font-medium text-slate-400">
                           Awaiting Upload
@@ -137,6 +153,11 @@ export const QualityPage: React.FC = () => {
           )}
         </div>
       </section>
+
+      <DocumentViewerModal
+        certificate={activeCert}
+        onClose={() => setActiveCert(null)}
+      />
     </div>
   );
 };

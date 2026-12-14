@@ -1660,17 +1660,20 @@ export const AdminSettingsTab: React.FC = () => {
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Google Maps Embed URL (https://..., optional)
+                  Google Maps Link / Embed URL / Iframe Code
                 </label>
                 <input
-                  type="url"
+                  type="text"
                   value={draft.map_embed_url}
                   onChange={(e) => setDraft({ ...draft, map_embed_url: e.target.value })}
-                  placeholder="https://www.google.com/maps/embed?..."
+                  placeholder="Paste Google Maps link, maps.app.goo.gl link, embed URL, or <iframe ...> code"
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
                 />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Supports any Google Maps link (including share links &amp; full embed code). Also shows an &ldquo;Open in Google Maps&rdquo; button on the Contact page.
+                </p>
               </div>
             </div>
             <div>

@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
-import { Pencil, Plus, Trash2, UploadCloud } from 'lucide-react';
+import { ExternalLink, FileText, Loader2, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react';
 import { useLoop } from '../../context/LoopContext';
 import type { CertificateItem, FaqItem, GalleryItem, NewsArticle } from '../../types/loop';
+
+function isPdfUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  return lower.startsWith('data:application/pdf') || /\.pdf(\?|#|$)/i.test(lower);
+}
 
 export const AdminContentTab: React.FC = () => {
   const {
@@ -25,6 +31,9 @@ export const AdminContentTab: React.FC = () => {
   const [section, setSection] = useState<'news' | 'faqs' | 'certificates' | 'gallery'>('news');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [togglingCertId, setTogglingCertId] = useState<string | null>(null);
+  const [uploadingCertFile, setUploadingCertFile] = useState<boolean>(false);
+  const [certUploadError, setCertUploadError] = useState<string | null>(null);
+  const [uploadedCertFileName, setUploadedCertFileName] = useState<string | null>(null);
 
   const [newsDraft, setNewsDraft] = useState<(Omit<NewsArticle, 'id'> & { id?: string }) | null>(
     null
@@ -67,6 +76,33 @@ export const AdminContentTab: React.FC = () => {
       onDone(res.url);
     } else {
       setFeedback(res.error || 'File upload failed.');
+    }
+  };
+
+  const handleCertFileUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setFeedback(null);
+    setCertUploadError(null);
+    setUploadingCertFile(true);
+    const res = await uploadAdminMedia(file, 'certificates');
+    setUploadingCertFile(false);
+
+    if (res.ok && res.url) {
+      setUploadedCertFileName(file.name);
+      setCertDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              file_url: res.url!,
+              status_label: 'Verified Document',
+            }
+          : prev
+      );
+    } else {
+      setCertUploadError(
+        res.error ||
+          'Could not upload file. If Supabase Storage restricts PDFs, ensure loop-media allows application/pdf or paste a direct PDF URL below.'
+      );
     }
   };
 
@@ -441,10 +477,12 @@ export const AdminContentTab: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setCertUploadError(null);
+                setUploadedCertFileName(null);
                 setCertDraft({
                   title: '',
                   issuing_body: '',
-                  status_label: 'Verified Document',
+                  status_label: 'Pending Upload',
                   file_url: null,
                   notes: '',
                 });
@@ -461,8 +499,13 @@ export const AdminContentTab: React.FC = () => {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (uploadingCertFile) return;
                 setFeedback(null);
-                const res = await upsertCertificate(certDraft);
+                const normalizedFileUrl = certDraft.file_url?.trim() || null;
+                const res = await upsertCertificate({
+                  ...certDraft,
+                  file_url: normalizedFileUrl,
+                });
                 if (res.ok) {
                   if (res.id) {
                     const syncRes = await syncCertQualitySelection(
@@ -475,10 +518,13 @@ export const AdminContentTab: React.FC = () => {
                           'Certificate saved, but failed to update Quality Assurance selection.'
                       );
                       setCertDraft(null);
+                      setUploadedCertFileName(null);
                       return;
                     }
                   }
                   setCertDraft(null);
+                  setUploadedCertFileName(null);
+                  setCertUploadError(null);
                   setFeedback('Certificate record updated.');
                 } else if (res.error) {
                   setFeedback(res.error);
@@ -528,26 +574,104 @@ export const AdminContentTab: React.FC = () => {
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Upload PDF / Document Scan
                   </label>
-                  <label className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer">
-                    <UploadCloud className="w-4 h-4 text-[#16A6D8]" />
-                    {certDraft.file_url ? 'Replace Uploaded Document' : 'Upload File'}
-                    <input
-                      type="file"
-                      accept=".pdf,.png,.jpg,.jpeg"
-                      onChange={(e) =>
-                        handleUpload(e.target.files?.[0], 'certificates', (url) =>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer ${
+                        uploadingCertFile ? 'opacity-60 pointer-events-none' : ''
+                      }`}
+                    >
+                      {uploadingCertFile ? (
+                        <Loader2 className="w-4 h-4 text-[#16A6D8] animate-spin" />
+                      ) : (
+                        <UploadCloud className="w-4 h-4 text-[#16A6D8]" />
+                      )}
+                      {uploadingCertFile
+                        ? 'Uploading...'
+                        : certDraft.file_url
+                        ? 'Replace Uploaded Document'
+                        : 'Upload PDF or Image'}
+                      <input
+                        type="file"
+                        accept=".pdf,application/pdf,.png,.jpg,.jpeg,.webp,image/*"
+                        disabled={uploadingCertFile}
+                        onChange={(e) => {
+                          const selected = e.target.files?.[0];
+                          e.target.value = '';
+                          void handleCertFileUpload(selected);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    {certDraft.file_url && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadedCertFileName(null);
                           setCertDraft({
                             ...certDraft,
-                            file_url: url,
-                            status_label: 'Verified Document',
-                          })
-                        )
-                      }
-                      className="hidden"
-                    />
-                  </label>
+                            file_url: null,
+                            status_label: 'Pending Upload',
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-red-700 border border-red-200 rounded-md hover:bg-red-50 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Remove File
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
+
+              {certUploadError && (
+                <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                  {certUploadError}
+                </p>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Document File URL (auto-filled on upload, or paste a PDF/Image link)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={certDraft.file_url || ''}
+                    placeholder="https://... (auto-filled after uploading PDF or image)"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCertDraft({
+                        ...certDraft,
+                        file_url: val || null,
+                        status_label: val.trim() ? 'Verified Document' : certDraft.status_label,
+                      });
+                    }}
+                    className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-md"
+                  />
+                  {certDraft.file_url && (
+                    <a
+                      href={certDraft.file_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-[#073B73] bg-[#DFF7FC] rounded-md hover:bg-[#c8eff8] shrink-0"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Preview
+                    </a>
+                  )}
+                </div>
+                {certDraft.file_url && (
+                  <p className="text-[11px] font-medium text-emerald-700 mt-1 flex items-center gap-1">
+                    <FileText className="w-3.5 h-3.5" />
+                    {uploadedCertFileName
+                      ? `Attached: ${uploadedCertFileName}`
+                      : isPdfUrl(certDraft.file_url)
+                      ? 'PDF document attached and ready to save.'
+                      : 'Document file attached and ready to save.'}
+                  </p>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Notes</label>
                 <textarea
@@ -569,13 +693,18 @@ export const AdminContentTab: React.FC = () => {
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#073B73] rounded-md cursor-pointer"
+                  disabled={uploadingCertFile}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#073B73] rounded-md cursor-pointer disabled:opacity-50"
                 >
-                  Save Document
+                  {uploadingCertFile ? 'Wait for upload...' : 'Save Document'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCertDraft(null)}
+                  onClick={() => {
+                    setCertDraft(null);
+                    setUploadedCertFileName(null);
+                    setCertUploadError(null);
+                  }}
                   className="px-4 py-2 text-xs font-semibold text-slate-700 border border-slate-300 rounded-md cursor-pointer"
                 >
                   Cancel
@@ -588,14 +717,33 @@ export const AdminContentTab: React.FC = () => {
             {certificates.map((c) => {
               const inQuality = isCertInQuality(c.id);
               const isBusy = togglingCertId === c.id;
+              const hasFile = Boolean(c.file_url);
+              const isPdf = isPdfUrl(c.file_url);
               return (
                 <div
                   key={c.id}
                   className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
                   <div>
-                    <p className="text-sm font-bold text-[#102A43]">{c.title}</p>
-                    <p className="text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-bold text-[#102A43]">{c.title}</p>
+                      {hasFile ? (
+                        <a
+                          href={c.file_url!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                        >
+                          <FileText className="w-3 h-3" />
+                          {isPdf ? 'PDF Attached' : 'File Attached'}
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded bg-amber-50 text-amber-700 border border-amber-200">
+                          No File Attached
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
                       {c.issuing_body} · {c.status_label}
                     </p>
                   </div>
@@ -632,6 +780,8 @@ export const AdminContentTab: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
+                        setCertUploadError(null);
+                        setUploadedCertFileName(null);
                         setCertDraft(c);
                         setCertShowOnQuality(isCertInQuality(c.id));
                       }}
