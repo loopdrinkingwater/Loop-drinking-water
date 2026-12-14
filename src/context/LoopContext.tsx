@@ -45,6 +45,53 @@ import type {
 } from '../types/loop';
 
 const STORAGE_KEY = 'loop_water_demo_state_v1';
+const PUBLIC_CACHE_KEY = 'loop_water_public_cache_v1';
+
+interface PublicCachePayload {
+  products: Product[];
+  news: NewsArticle[];
+  faqs: FaqItem[];
+  gallery: GalleryItem[];
+  certificates: CertificateItem[];
+  siteSettings: SiteSettings;
+}
+
+function loadPublicCache(): PublicCachePayload | null {
+  try {
+    const raw = localStorage.getItem(PUBLIC_CACHE_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as Partial<PublicCachePayload>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.siteSettings) {
+      return null;
+    }
+
+    return {
+      products: Array.isArray(parsed.products) ? parsed.products : [],
+      news: Array.isArray(parsed.news) ? parsed.news : [],
+      faqs: Array.isArray(parsed.faqs) ? parsed.faqs : [],
+      gallery: Array.isArray(parsed.gallery) ? parsed.gallery : [],
+      certificates: Array.isArray(parsed.certificates) ? parsed.certificates : [],
+      siteSettings: parsed.siteSettings,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function savePublicCache(payload: PublicCachePayload): void {
+  try {
+    localStorage.setItem(
+      PUBLIC_CACHE_KEY,
+      JSON.stringify({
+        ...payload,
+        news: payload.news.filter((n) => n.is_published),
+      })
+    );
+  } catch {
+    // Ignore localStorage quota or private mode errors.
+  }
+}
 
 interface DemoStore {
   products: Product[];
@@ -180,6 +227,7 @@ export interface ContactFormInput {
 interface LoopContextValue {
   isDemoMode: boolean;
   isLoading: boolean;
+  isInitialLoading: boolean;
   products: Product[];
   orders: OrderRecord[];
   customLabelRequests: CustomLabelRequest[];
@@ -256,10 +304,35 @@ async function fileToSafeDataUrl(file: File): Promise<string> {
 export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isDemoMode = !isSupabaseConfigured;
 
+  const [initialPublicCache] = useState<PublicCachePayload | null>(() =>
+    isSupabaseConfigured ? loadPublicCache() : null
+  );
+
   const [store, setStore] = useState<DemoStore>(() => {
     const defaults = getDefaultDemoStore();
 
     if (isSupabaseConfigured) {
+      if (initialPublicCache) {
+        return {
+          ...defaults,
+          products: initialPublicCache.products,
+          news: initialPublicCache.news,
+          faqs: initialPublicCache.faqs,
+          gallery: initialPublicCache.gallery,
+          certificates: initialPublicCache.certificates,
+          siteSettings: {
+            ...defaults.siteSettings,
+            ...initialPublicCache.siteSettings,
+          },
+          orders: [],
+          customLabelRequests: [],
+          bulkInquiries: [],
+          contactMessages: [],
+          customers: [],
+          newsletterSubscribers: [],
+        };
+      }
+
       return {
         ...defaults,
         products: [],
@@ -267,6 +340,12 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         faqs: [],
         gallery: [],
         certificates: [],
+        orders: [],
+        customLabelRequests: [],
+        bulkInquiries: [],
+        contactMessages: [],
+        customers: [],
+        newsletterSubscribers: [],
       };
     }
 
@@ -274,6 +353,9 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
+  const [hasHydratedPublicData, setHasHydratedPublicData] = useState<boolean>(
+    () => !isSupabaseConfigured || Boolean(initialPublicCache)
+  );
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const [orderDrawerOpen, setOrderDrawerOpen] = useState(false);
@@ -295,79 +377,113 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // PUBLIC DATA: Always use Supabase data when Supabase is configured.
   // Do not fall back to seed/demo products if the database returns empty data.
-  const fetchPublicSupabaseData = useCallback(async () => {
-    const primaryClient = supabase ?? supabasePublic;
-    if (!primaryClient) return;
+  const fetchPublicSupabaseData = useCallback(
+    async (options?: { preferPublicClient?: boolean }) => {
+      const primaryClient = options?.preferPublicClient
+        ? supabasePublic ?? supabase
+        : supabase ?? supabasePublic;
+      if (!primaryClient) return;
 
-    setIsLoading(true);
+      setIsLoading(true);
 
-    const runQueries = (client: NonNullable<typeof supabase>) =>
-      Promise.all([
-        client.from('products').select('*').order('sort_order', { ascending: true }),
-        client.from('news').select('*').order('published_at', { ascending: false }),
-        client.from('faqs').select('*').order('sort_order', { ascending: true }),
-        client.from('gallery').select('*').order('sort_order', { ascending: true }),
-        client.from('certificates').select('*').order('updated_at', { ascending: false }),
-        client.from('site_settings').select('*').eq('key', 'default').maybeSingle(),
-      ]);
+      const runQueries = (client: NonNullable<typeof supabase>) =>
+        Promise.all([
+          client.from('products').select('*').order('sort_order', { ascending: true }),
+          client.from('news').select('*').order('published_at', { ascending: false }),
+          client.from('faqs').select('*').order('sort_order', { ascending: true }),
+          client.from('gallery').select('*').order('sort_order', { ascending: true }),
+          client.from('certificates').select('*').order('updated_at', { ascending: false }),
+          client.from('site_settings').select('*').eq('key', 'default').maybeSingle(),
+        ]);
 
-    try {
-      let [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
-        await runQueries(primaryClient);
+      try {
+        let [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
+          await runQueries(primaryClient);
 
-      const hasExpiredJwt = [prodRes, newsRes, faqRes, galRes, certRes, setRes].some(
-        (res) => isJwtExpiredError(res.error)
-      );
+        const hasExpiredJwt = [prodRes, newsRes, faqRes, galRes, certRes, setRes].some(
+          (res) => isJwtExpiredError(res.error)
+        );
 
-      if (hasExpiredJwt && supabase) {
-        const { data: refData, error: refErr } = await supabase.auth.refreshSession();
-        if (!refErr && refData.session) {
-          [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
-            await runQueries(supabase);
-        } else {
-          await supabase.auth.signOut({ scope: 'local' });
-          setIsAdminAuthenticated(false);
-          setAdminEmail(null);
-          if (supabasePublic) {
+        if (hasExpiredJwt && supabase) {
+          const { data: refData, error: refErr } = await supabase.auth.refreshSession();
+          if (!refErr && refData.session) {
             [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
-              await runQueries(supabasePublic);
+              await runQueries(supabase);
+          } else {
+            await supabase.auth.signOut({ scope: 'local' });
+            setIsAdminAuthenticated(false);
+            setAdminEmail(null);
+            if (supabasePublic) {
+              [prodRes, newsRes, faqRes, galRes, certRes, setRes] =
+                await runQueries(supabasePublic);
+            }
           }
         }
-      }
 
-      if (prodRes.error) console.error('Products loading error:', prodRes.error);
-      if (newsRes.error) console.error('News loading error:', newsRes.error);
-      if (faqRes.error) console.error('FAQs loading error:', faqRes.error);
-      if (galRes.error) console.error('Gallery loading error:', galRes.error);
-      if (certRes.error) console.error('Certificates loading error:', certRes.error);
-      if (setRes.error) {
-        if (setRes.error.code === '42501') {
-          console.warn(
-            'Supabase site_settings SELECT permission missing for current role. Run GRANT SELECT ON public.site_settings TO anon, authenticated; in Supabase SQL Editor:',
-            setRes.error.message
-          );
-        } else {
-          console.error('Settings loading error:', setRes.error);
+        if (prodRes.error) console.error('Products loading error:', prodRes.error);
+        if (newsRes.error) console.error('News loading error:', newsRes.error);
+        if (faqRes.error) console.error('FAQs loading error:', faqRes.error);
+        if (galRes.error) console.error('Gallery loading error:', galRes.error);
+        if (certRes.error) console.error('Certificates loading error:', certRes.error);
+        if (setRes.error) {
+          if (setRes.error.code === '42501') {
+            console.warn(
+              'Supabase site_settings SELECT permission missing for current role. Run GRANT SELECT ON public.site_settings TO anon, authenticated; in Supabase SQL Editor:',
+              setRes.error.message
+            );
+          } else {
+            console.error('Settings loading error:', setRes.error);
+          }
         }
-      }
 
-      setStore((prev) => ({
-        ...prev,
-        products: prodRes.error ? [] : (prodRes.data as Product[] | null) ?? [],
-        news: newsRes.error ? [] : (newsRes.data as NewsArticle[] | null) ?? [],
-        faqs: faqRes.error ? [] : (faqRes.data as FaqItem[] | null) ?? [],
-        gallery: galRes.error ? [] : (galRes.data as GalleryItem[] | null) ?? [],
-        certificates: certRes.error ? [] : (certRes.data as CertificateItem[] | null) ?? [],
-        siteSettings: setRes.data?.data
-          ? { ...prev.siteSettings, ...(setRes.data.data as Partial<SiteSettings>) }
-          : prev.siteSettings,
-      }));
-    } catch (error) {
-      console.error('Supabase public data loading failed:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+        setStore((prev) => {
+          const nextProducts = prodRes.error
+            ? prev.products
+            : (prodRes.data as Product[] | null) ?? [];
+          const nextNews = newsRes.error
+            ? prev.news
+            : (newsRes.data as NewsArticle[] | null) ?? [];
+          const nextFaqs = faqRes.error
+            ? prev.faqs
+            : (faqRes.data as FaqItem[] | null) ?? [];
+          const nextGallery = galRes.error
+            ? prev.gallery
+            : (galRes.data as GalleryItem[] | null) ?? [];
+          const nextCertificates = certRes.error
+            ? prev.certificates
+            : (certRes.data as CertificateItem[] | null) ?? [];
+          const nextSiteSettings = setRes.data?.data
+            ? { ...SEED_SETTINGS, ...(setRes.data.data as Partial<SiteSettings>) }
+            : prev.siteSettings;
+
+          savePublicCache({
+            products: nextProducts,
+            news: nextNews,
+            faqs: nextFaqs,
+            gallery: nextGallery,
+            certificates: nextCertificates,
+            siteSettings: nextSiteSettings,
+          });
+
+          return {
+            ...prev,
+            products: nextProducts,
+            news: nextNews,
+            faqs: nextFaqs,
+            gallery: nextGallery,
+            certificates: nextCertificates,
+            siteSettings: nextSiteSettings,
+          };
+        });
+      } catch (error) {
+        console.error('Supabase public data loading failed:', error);
+      } finally {
+        setIsLoading(false);
+        setHasHydratedPublicData(true);
+      }
+    },
+    []
+  );
 
   // ADMIN DATA
   const fetchAdminSupabaseData = useCallback(async () => {
@@ -462,12 +578,17 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (!client) {
       setIsLoading(false);
+      setHasHydratedPublicData(true);
       return;
     }
 
     let mounted = true;
 
-    const initAuthAndPublic = async () => {
+    // Fetch public site content immediately using anonymous client so visitors
+    // do not wait sequentially behind auth session / admin profile checks.
+    void fetchPublicSupabaseData({ preferPublicClient: true });
+
+    const initAuth = async () => {
       try {
         const { data, error } = await client.auth.getSession();
 
@@ -501,20 +622,19 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
             } else if (profile && mounted) {
               setIsAdminAuthenticated(true);
               setAdminEmail(profile.email);
-              await fetchAdminSupabaseData();
+              await Promise.all([
+                fetchAdminSupabaseData(),
+                fetchPublicSupabaseData({ preferPublicClient: false }),
+              ]);
             }
           }
         }
       } catch (err) {
         console.error('Session initialization error:', err);
       }
-
-      if (mounted) {
-        await fetchPublicSupabaseData();
-      }
     };
 
-    initAuthAndPublic();
+    void initAuth();
 
     const { data: authListener } = client.auth.onAuthStateChange(
       async (_event, session) => {
@@ -1617,6 +1737,7 @@ export const LoopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         isDemoMode,
         isLoading,
+        isInitialLoading: isSupabaseConfigured && !hasHydratedPublicData,
         products: store.products,
         orders: store.orders,
         customLabelRequests: store.customLabelRequests,

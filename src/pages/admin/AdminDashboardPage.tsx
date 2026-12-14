@@ -44,6 +44,7 @@ const TABS = [
 export const AdminDashboardPage: React.FC = () => {
   const {
     isDemoMode,
+    isInitialLoading,
     isAdminAuthenticated,
     adminEmail,
     loginAdmin,
@@ -80,6 +81,17 @@ export const AdminDashboardPage: React.FC = () => {
     await refreshData();
     setRefreshing(false);
   };
+
+  if (isInitialLoading && !isAdminAuthenticated) {
+    return (
+      <div className="min-h-screen bg-[#f7fbfd] flex items-center justify-center">
+        <div
+          className="w-9 h-9 rounded-full border-[3px] border-[#DFF7FC] border-t-[#16A6D8] animate-spin"
+          aria-label="Loading admin portal"
+        />
+      </div>
+    );
+  }
 
   if (!isAdminAuthenticated) {
     return (
