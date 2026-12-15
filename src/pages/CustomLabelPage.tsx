@@ -1,9 +1,23 @@
 import React, { useState } from 'react';
-import { CheckCircle2, FileUp, MessageCircle, UploadCloud, ArrowRight, ArrowLeft } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  FileUp,
+  MessageCircle,
+  UploadCloud,
+  X,
+} from 'lucide-react';
 import { useLoop } from '../context/LoopContext';
 import { SafeImage } from '../components/SafeImage';
+import {
+  Bottle3DMockup,
+  type CapColorKey,
+  type LabelThemeKey,
+  type WrapFitMode,
+} from '../components/Bottle3DMockup';
 
-const ALLOWED_EXTENSIONS = ['png', 'jpg', 'jpeg', 'svg', 'pdf', 'ai', 'eps'];
+const ALLOWED_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'svg', 'pdf', 'ai', 'eps'];
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5MB
 
 export const CustomLabelPage: React.FC = () => {
@@ -20,6 +34,17 @@ export const CustomLabelPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [eventType, setEventType] = useState(eventTypes[0]);
 
+  const availableBottleProducts = products.filter(
+    (p) => p.is_available && p.volume_ml <= 2000
+  );
+  const bottleSizeOptions = Array.from(
+    new Set(
+      availableBottleProducts.length > 0
+        ? availableBottleProducts.map((p) => p.size_label)
+        : ['250ml', '500ml', '1L', '1.5L']
+    )
+  );
+
   const [bottleSize, setBottleSize] = useState('500ml');
   const [quantity, setQuantity] = useState<number>(500);
   const [deliveryLocation, setDeliveryLocation] = useState('');
@@ -27,6 +52,10 @@ export const CustomLabelPage: React.FC = () => {
 
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [designFile, setDesignFile] = useState<File | null>(null);
+  const [labelTheme, setLabelTheme] = useState<LabelThemeKey>('white');
+  const [capColor, setCapColor] = useState<CapColorKey>('navy');
+  const [wrapFitMode, setWrapFitMode] = useState<WrapFitMode>('front');
+  const [artworkScale, setArtworkScale] = useState<number>(1);
   const [instructions, setInstructions] = useState('');
 
   const [error, setError] = useState<string | null>(null);
@@ -113,6 +142,20 @@ export const CustomLabelPage: React.FC = () => {
       }
     }
 
+    const preferenceParts: string[] = [];
+    if (!designFile && labelTheme !== 'white') {
+      preferenceParts.push(`Label background: ${labelTheme}`);
+    }
+    if (capColor !== 'navy') {
+      preferenceParts.push(`Cap color: ${capColor}`);
+    }
+    const combinedInstructions = [
+      instructions.trim(),
+      preferenceParts.length > 0 ? `[3D Mockup Preference: ${preferenceParts.join(', ')}]` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
     setSubmitting(true);
     const res = await submitCustomLabelRequest({
       customer_name: customerName.trim(),
@@ -124,7 +167,7 @@ export const CustomLabelPage: React.FC = () => {
       event_or_business_type: eventType,
       delivery_location: deliveryLocation.trim(),
       required_delivery_date: requiredDate,
-      additional_instructions: instructions.trim(),
+      additional_instructions: combinedInstructions,
       logoFile,
       designFile,
     });
@@ -148,6 +191,10 @@ export const CustomLabelPage: React.FC = () => {
     setRequiredDate('');
     setLogoFile(null);
     setDesignFile(null);
+    setLabelTheme('white');
+    setCapColor('navy');
+    setWrapFitMode('front');
+    setArtworkScale(1);
     setInstructions('');
     setSubmitted(null);
     setError(null);
@@ -200,8 +247,8 @@ export const CustomLabelPage: React.FC = () => {
 
       {/* Multi-step Inquiry Form + Live Label Preview */}
       <section className="py-16 bg-[#f7fbfd]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
             {submitted ? (
               <div className="space-y-5">
                 <div className="flex items-start gap-3">
@@ -398,13 +445,17 @@ export const CustomLabelPage: React.FC = () => {
                             onChange={(e) => setBottleSize(e.target.value)}
                             className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:border-[#16A6D8]"
                           >
-                            {products
-                              .filter((p) => p.is_available && p.volume_ml <= 2000)
-                              .map((p) => (
-                                <option key={p.id} value={p.size_label}>
-                                  {p.name} ({p.size_label})
-                                </option>
-                              ))}
+                            {availableBottleProducts.length > 0
+                              ? availableBottleProducts.map((p) => (
+                                  <option key={p.id} value={p.size_label}>
+                                    {p.name} ({p.size_label})
+                                  </option>
+                                ))
+                              : bottleSizeOptions.map((size) => (
+                                  <option key={size} value={size}>
+                                    {size}
+                                  </option>
+                                ))}
                           </select>
                         </div>
                         <div>
@@ -465,7 +516,7 @@ export const CustomLabelPage: React.FC = () => {
                           </p>
                           <input
                             type="file"
-                            accept=".png,.jpg,.jpeg,.svg,.pdf,.ai,.eps"
+                            accept=".png,.jpg,.jpeg,.webp,.svg,.pdf,.ai,.eps"
                             onChange={(e) => handleFileChange(e, 'logo')}
                             className="text-xs text-slate-600 w-full"
                           />
@@ -486,7 +537,7 @@ export const CustomLabelPage: React.FC = () => {
                           </p>
                           <input
                             type="file"
-                            accept=".png,.jpg,.jpeg,.svg,.pdf,.ai,.eps"
+                            accept=".png,.jpg,.jpeg,.webp,.svg,.pdf,.ai,.eps"
                             onChange={(e) => handleFileChange(e, 'design')}
                             className="text-xs text-slate-600 w-full"
                           />
@@ -566,30 +617,237 @@ export const CustomLabelPage: React.FC = () => {
             )}
           </div>
 
-          {/* Live Label Summary Card */}
-          <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          {/* Live 3D Bottle Mockup & Specification Card */}
+          <aside className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-[#16A6D8] mb-1">
                 Live Specification Preview
               </p>
               <h3 className="text-base font-bold text-[#073B73]">
-                Your Custom Label Brief
+                3D Bottle &amp; Label Mockup
               </h3>
             </div>
 
-            <div className="p-5 rounded-lg border border-slate-200 bg-gradient-to-b from-[#DFF7FC]/40 to-white text-center">
-              <div className="mx-auto w-28 py-6 px-3 rounded-lg border border-[#073B73]/25 bg-white shadow-sm">
-                <p className="text-[10px] uppercase tracking-wider text-[#16A6D8] font-semibold">
-                  {bottleSize}
-                </p>
-                <p className="text-sm font-bold text-[#073B73] mt-1 break-words">
-                  {businessName.trim() || 'Your Brand Name'}
-                </p>
-                <p className="text-[10px] text-slate-500 mt-1">{eventType}</p>
+            <Bottle3DMockup
+              brandName={businessName}
+              eventType={eventType}
+              bottleSize={bottleSize}
+              logoFile={logoFile}
+              designFile={designFile}
+              labelTheme={labelTheme}
+              capColor={capColor}
+              wrapFitMode={wrapFitMode}
+              artworkScale={artworkScale}
+            />
+
+            {/* Quick Upload & Mockup Customization */}
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-[#073B73] bg-[#f7fbfd] hover:bg-[#DFF7FC]/60 border border-slate-300 rounded-md cursor-pointer transition-colors">
+                  <UploadCloud className="w-3.5 h-3.5 text-[#16A6D8] shrink-0" />
+                  <span className="truncate">
+                    {logoFile ? 'Change Logo' : 'Test Logo'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp,.svg,.pdf,.ai,.eps"
+                    onChange={(e) => {
+                      handleFileChange(e, 'logo');
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-[#073B73] bg-[#f7fbfd] hover:bg-[#DFF7FC]/60 border border-slate-300 rounded-md cursor-pointer transition-colors">
+                  <FileUp className="w-3.5 h-3.5 text-[#16A6D8] shrink-0" />
+                  <span className="truncate">
+                    {designFile ? 'Change Wrap' : 'Full Label Wrap'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp,.svg,.pdf,.ai,.eps"
+                    onChange={(e) => {
+                      handleFileChange(e, 'design');
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
               </div>
-              <p className="text-xs text-slate-500 mt-3">
-                Conceptual label preview — final print proof is prepared by LOOP after submission.
-              </p>
+
+              {(logoFile || designFile) && (
+                <div className="flex flex-wrap gap-1.5">
+                  {logoFile && (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-[#DFF7FC]/70 text-[#073B73] rounded border border-[#16A6D8]/30 max-w-full">
+                      <span className="truncate max-w-[140px]">Logo: {logoFile.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setLogoFile(null)}
+                        aria-label="Remove logo file"
+                        className="text-slate-500 hover:text-red-600 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  )}
+                  {designFile && (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-emerald-50 text-emerald-800 rounded border border-emerald-200 max-w-full">
+                      <span className="truncate max-w-[140px]">Wrap: {designFile.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDesignFile(null)}
+                        aria-label="Remove label wrap file"
+                        className="text-slate-500 hover:text-red-600 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <p className="text-[11px] font-medium text-slate-500 mb-1.5">
+                  Bottle Size
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {bottleSizeOptions.map((size) => (
+                    <button
+                      key={size}
+                      type="button"
+                      onClick={() => setBottleSize(size)}
+                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer ${
+                        bottleSize === size
+                          ? 'bg-[#073B73] text-white border-[#073B73]'
+                          : 'bg-[#f7fbfd] text-[#073B73] border-slate-300 hover:bg-[#DFF7FC]/60'
+                      }`}
+                    >
+                      {size}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(logoFile || designFile) && (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label
+                      htmlFor="mockup-artwork-scale"
+                      className="text-[11px] font-medium text-slate-500"
+                    >
+                      Logo / Artwork Size
+                    </label>
+                    <span className="text-[11px] font-mono font-semibold text-[#073B73] tabular-nums">
+                      {Math.round(artworkScale * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="mockup-artwork-scale"
+                    type="range"
+                    min={0.65}
+                    max={1.25}
+                    step={0.05}
+                    value={artworkScale}
+                    onChange={(e) => setArtworkScale(Number(e.target.value))}
+                    className="w-full accent-[#16A6D8] cursor-pointer"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                {designFile ? (
+                  <div>
+                    <p className="text-[11px] font-medium text-slate-500 mb-1.5">
+                      Wrap Fit
+                    </p>
+                    <div className="inline-flex rounded-md border border-slate-300 overflow-hidden bg-[#f7fbfd]">
+                      <button
+                        type="button"
+                        onClick={() => setWrapFitMode('front')}
+                        className={`px-2.5 py-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                          wrapFitMode === 'front'
+                            ? 'bg-[#073B73] text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        Front Fit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWrapFitMode('full')}
+                        className={`px-2.5 py-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                          wrapFitMode === 'full'
+                            ? 'bg-[#073B73] text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        360° Wrap
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="text-[11px] font-medium text-slate-500 mb-1.5">
+                      Label Background
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'white', label: 'White', hex: '#ffffff' },
+                          { id: 'aqua', label: 'Aqua', hex: '#d8f3fc' },
+                          { id: 'navy', label: 'Navy', hex: '#073B73' },
+                          { id: 'charcoal', label: 'Dark', hex: '#0f172a' },
+                        ] as const
+                      ).map((swatch) => (
+                        <button
+                          key={swatch.id}
+                          type="button"
+                          onClick={() => setLabelTheme(swatch.id)}
+                          title={swatch.label}
+                          aria-label={`Label theme ${swatch.label}`}
+                          style={{ backgroundColor: swatch.hex }}
+                          className={`w-6 h-6 rounded-full border cursor-pointer transition-transform ${
+                            labelTheme === swatch.id
+                              ? 'ring-2 ring-[#16A6D8] ring-offset-1 scale-105 border-slate-400'
+                              : 'border-slate-300 hover:scale-105'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <p className="text-[11px] font-medium text-slate-500 mb-1.5">
+                    Cap Color
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'navy', label: 'Navy', hex: '#073B73' },
+                        { id: 'cyan', label: 'Aqua Blue', hex: '#16A6D8' },
+                        { id: 'white', label: 'White', hex: '#f8fafc' },
+                        { id: 'black', label: 'Black', hex: '#1e293b' },
+                      ] as const
+                    ).map((swatch) => (
+                      <button
+                        key={swatch.id}
+                        type="button"
+                        onClick={() => setCapColor(swatch.id)}
+                        title={swatch.label}
+                        aria-label={`Cap color ${swatch.label}`}
+                        style={{ backgroundColor: swatch.hex }}
+                        className={`w-6 h-6 rounded-full border cursor-pointer transition-transform ${
+                          capColor === swatch.id
+                            ? 'ring-2 ring-[#16A6D8] ring-offset-1 scale-105 border-slate-400'
+                            : 'border-slate-300 hover:scale-105'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
 
             <dl className="space-y-2.5 text-xs border-t border-slate-100 pt-4">
@@ -611,6 +869,12 @@ export const CustomLabelPage: React.FC = () => {
                 <dt className="text-slate-500">Logo Attachment</dt>
                 <dd className="font-medium text-[#102A43] truncate max-w-[160px]">
                   {logoFile ? logoFile.name : 'Optional / None'}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Label Design</dt>
+                <dd className="font-medium text-[#102A43] truncate max-w-[160px]">
+                  {designFile ? designFile.name : 'Generated from brief'}
                 </dd>
               </div>
             </dl>

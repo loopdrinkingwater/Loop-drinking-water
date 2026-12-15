@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, MapPin, Phone } from 'lucide-react';
+import { ExternalLink, Mail, MapPin, Phone } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { useLoop } from '../context/LoopContext';
 import { resolveOfficeMapLinks } from '../utils/mapLinks';
@@ -175,6 +175,32 @@ export const Footer: React.FC = () => {
                   LinkedIn
                 </a>
               )}
+            </div>
+
+            <div className="mt-5 pt-4 border-t border-slate-800/80">
+              <p className="text-[11px] font-medium text-slate-400 mb-2">
+                Designed &amp; Developed by
+              </p>
+              <a
+                href="https://www.nationalithub.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group inline-flex flex-col items-start gap-1.5"
+              >
+                <span className="inline-flex items-center gap-2.5 rounded-lg bg-white px-3 py-1.5 shadow-sm ring-1 ring-white/10 group-hover:ring-[#5ce1ff] transition-all">
+                  <span className="h-12 w-28 overflow-hidden block shrink-0">
+                    <img
+                      src="/assets/aistudio/National_iT__side_by_side__1__f97ac1bf.png"
+                      alt="National iT Hub"
+                      className="w-28 h-28 max-w-none object-contain -translate-y-[29%]"
+                    />
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#16A6D8] transition-colors shrink-0" />
+                </span>
+                <span className="text-xs text-[#DFF7FC] group-hover:text-white underline underline-offset-2 transition-colors">
+                  www.nationalithub.com
+                </span>
+              </a>
             </div>
           </div>
         </div>
